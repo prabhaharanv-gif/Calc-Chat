@@ -104,6 +104,15 @@ try {
   inbox2.disconnect();
   console.log('ok  inbox ping (no content, no presence) + replay for unread signal');
 
+  // typing signal: reaches only the other person's chat screen
+  const typed = { a: [], b: [] };
+  a.on('typing', (t) => typed.a.push(t)); b.on('typing', (t) => typed.b.push(t));
+  a.emit('typing', true); a.emit('typing', 'junk');
+  await wait(200);
+  assert.deepEqual(typed.b, [{ from: 'owner', on: true }, { from: 'owner', on: false }]);
+  assert.equal(typed.a.length, 0, 'not echoed back to the sender');
+  console.log('ok  typing signal');
+
   // reactions / reply / edit / delete
   const m0 = a.msgs[0];
   b.emit('react', { id: m0.id, emoji: '❤️' });

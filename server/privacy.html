@@ -47,7 +47,8 @@
     never written to disk or to a database.</li>
     <li><b>Technical data needed to deliver messages:</b> the chat code, a secret that proves membership (stored only as
     a hash), the two devices' public encryption keys, message times, the approximate size class of each message, sent /
-    delivered / read status and whether a device is online. This data lives in memory and disappears with the chat.</li>
+    delivered / read status, whether a device is online and a momentary "typing" signal (passed on, never kept; not sent
+    when you appear offline). This data lives in memory and disappears with the chat.</li>
     <li><b>IP address.</b> Your connection's IP address is visible to the server and is used in memory to limit abuse
     (rate limiting). We do not store it and do not keep access logs of chats.</li>
   </ul>

@@ -8,6 +8,7 @@ import { load, save } from './storage.js';
 import { rejoinGuest, rehostOwner } from './rejoin.js';
 import { keepAlive } from './keepalive.js';
 import { useBack } from './back.js';
+import { typingSender } from './typing.js';
 
 const MAX_FILE = 25 * 1024 * 1024;
 const REACTIONS = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
@@ -71,6 +72,16 @@ export default function Chat({ role, code, secret, name, hidden = false, onBack,
   const [editing, setEditing] = useState(null);
   const [flash, setFlash] = useState(null);
   const sock = useRef(null);
+  const [peerTyping, setPeerTyping] = useState(false);
+  const typingTimer = useRef(null);
+  // The friend counts as typing until they say they stopped, a message arrives, or nothing is heard for a while.
+  const showTyping = (on) => {
+    clearTimeout(typingTimer.current);
+    setPeerTyping(on);
+    if (on) typingTimer.current = setTimeout(() => setPeerTyping(false), 5000);
+  };
+  const [typing] = useState(() => typingSender((on) => { if (sock.current?.connected) sock.current.volatile.emit('typing', on); }));
+  useEffect(() => () => { clearTimeout(typingTimer.current); typing.stop(); }, [typing]);
   const msgsRef = useRef([]);
   const recRef = useRef(null);
   const endRef = useRef(null);
@@ -112,7 +123,8 @@ export default function Chat({ role, code, secret, name, hidden = false, onBack,
       alive = keepAlive(s, () => transfer.current.history || transfer.current.uploads > 0);
 
       s.on('connect', () => { transfer.current.history = true; setStatus('online'); setError(''); sendMeta(); }); // the server forgets our encrypted name when it restarts
-      s.on('disconnect', () => { transfer.current = { history: false, uploads: 0 }; setStatus('offline'); });
+      s.on('disconnect', () => { transfer.current = { history: false, uploads: 0 }; showTyping(false); setStatus('offline'); });
+      s.on('typing', (t) => { if (t?.from !== role) showTyping(t?.on === true); });
       s.on('connect_error', async (e) => {
         if (e.message === 'no_room' && role === 'owner' && await rehostOwner({ code, secret, pub: id.pubJson })) { alive.retry(300); return; }
         if (role === 'guest' && (e.message === 'no_room' || e.message === 'forbidden')) {
@@ -145,6 +157,7 @@ export default function Chat({ role, code, secret, name, hidden = false, onBack,
         });
       });
       s.on('message', (m) => enqueue(async () => {
+        if (m.from !== role) showTyping(false);
         const o = await open(m, await waitKey());
         setAll([...msgsRef.current, o]);
       }));
@@ -287,7 +300,13 @@ export default function Chat({ role, code, secret, name, hidden = false, onBack,
 
   const peerName = peerNameE2E || 'Friend';
   const peerOnline = role === 'owner' ? presence.guest : presence.owner;
-  const sub = error || (status !== 'online' ? 'Connecting...' : peerOnline ? 'Online' : 'Waiting for friend');
+  const typingNow = peerTyping && peerOnline && status === 'online';
+  const sub = error || (status !== 'online' ? 'Connecting...' : typingNow ? 'typing...' : peerOnline ? 'Online' : 'Waiting for friend');
+  // Bring the typing dots into view, but only for someone who is already at the bottom of the chat.
+  useEffect(() => {
+    const box = endRef.current?.parentElement;
+    if (typingNow && box && box.scrollHeight - box.scrollTop - box.clientHeight < 140) endRef.current.scrollIntoView({ behavior: 'smooth' });
+  }, [typingNow]);
 
   // Messages typed before the friend has joined wait here (in memory only, never saved). They are encrypted and
   // sent automatically as soon as the shared key exists.
@@ -336,6 +355,7 @@ export default function Chat({ role, code, secret, name, hidden = false, onBack,
     e.preventDefault();
     const t = text.trim();
     if (!t) return;
+    typing.stop();
     const key = keyBox.current.key;
     if (editing) {
       if (!key) return;
@@ -534,6 +554,9 @@ export default function Chat({ role, code, secret, name, hidden = false, onBack,
             </div>
           </div>
         ))}
+        {typingNow && (
+          <div className="bubble typing" role="status" aria-label={`${peerName} is typing`}><i /><i /><i /></div>
+        )}
         <div ref={endRef} />
       </div>
 
@@ -554,7 +577,8 @@ export default function Chat({ role, code, secret, name, hidden = false, onBack,
           <Icon name="clip" size={20} />
           <input type="file" accept="image/*,video/*,audio/*,*/*" onChange={onPick} hidden />
         </label>
-        <input ref={inputRef} value={text} onChange={(e) => setText(e.target.value)} disabled={recording}
+        <input ref={inputRef} value={text} onChange={(e) => { setText(e.target.value); if (!hidden && !editing) typing.input(e.target.value); }}
+          onBlur={() => typing.stop()} disabled={recording}
           placeholder={recording ? '● Recording... tap mic to send' : 'Type a message'} />
         {text.trim() ? (
           // onMouseDown/onTouchStart keep the text box focused, so tapping Send does not close the keyboard

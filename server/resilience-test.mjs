@@ -52,7 +52,7 @@ try {
   bad.emit('message', { type: 'text', payload: Buffer.from('x') }, 'not-a-function');
   bad.emit('message', { type: 'nope' }, 5);
   bad.emit('message', null, {});
-  for (const ev of ['message', 'read', 'meta', 'react', 'edit', 'delete', 'hb', 'clear']) {
+  for (const ev of ['message', 'read', 'meta', 'react', 'edit', 'delete', 'typing', 'hb', 'clear']) {
     for (const arg of [undefined, null, 0, 'x', [], {}, { id: { toString: 1 } }, { ids: 5 }]) bad.emit(ev, arg);
   }
   await alive();

@@ -322,6 +322,13 @@ io.on('connection', (socket) => {
     }).catch(() => {});
   });
 
+  // "Typing..." signal: only a yes/no passed to the other person in the chat; nothing is kept. Not sent for people
+  // who chose to appear offline in this chat.
+  socket.on('typing', (on) => {
+    if (socket.data.hidden || tooMany(socket, 'typing', 30)) return;
+    socket.to(code).emit('typing', { from: role, on: on === true });
+  });
+
   // Read receipts: the recipient's chat screen reports which of the other person's messages it showed.
   // Ignored for people who chose to appear offline in this chat.
   socket.on('read', (p) => {

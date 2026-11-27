@@ -824,6 +824,14 @@ button { font: inherit; cursor: pointer; border: 0; color: inherit; }
 :root[data-theme='dark'] .chat .bubble:not(.me), :root:not([data-theme]) .chat .bubble:not(.me) { background: #e6e3e7; }
 .pinfull:empty { display: none; }
 
+/* the friend is typing: three dots hopping in a small bubble */
+.bubble.typing { display: flex; align-items: center; gap: 5px; padding: 12px 14px; cursor: default; flex: none; }
+.typing i { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); animation: typedot 1.2s infinite ease-in-out; }
+.typing i:nth-child(2) { animation-delay: .15s; }
+.typing i:nth-child(3) { animation-delay: .3s; }
+@keyframes typedot { 0%, 60%, 100% { transform: translateY(0); opacity: .45; } 30% { transform: translateY(-5px); opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .typing i { animation: none; opacity: .8; } }
+
 /* message status ticks (your own messages): sent = 1 tick, delivered = 2 ticks, read = 2 green ticks */
 .ticks { fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; margin-left: 4px; opacity: .55; flex: none; }
 .ticks.delivered { opacity: .8; }
