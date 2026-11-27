@@ -10,7 +10,7 @@ A private 1:1 chat hidden inside a **games app**: a colourful hub with six real 
 - **Secret message signal** (Settings, on by default). A secret app must not show open notifications, so the front screen is the signal: **every game title is maroon when nothing is waiting and turns green when a friend's message is waiting.** It turns maroon again once you open that chat. While the app is open (even locked) it keeps a light "inbox" connection; the server sends only a content-free ping (who + time), and a freshly opened app is told about the newest waiting message. Inside the unlocked area a small in-app banner also appears. There are no system notifications.
 - **Clear chat** (trash icon) wipes it for both people. **Delete** removes one of your messages for both. Reply, edit (own text) and emoji reactions are supported.
 - Messages, photos, voice notes and videos are **auto-deleted after 30 minutes**, on both devices. They exist only in server RAM (as ciphertext) and in the open app's memory. Nothing is written to disk or a database.
-- **Screenshots/recording are blocked** in the Android release build (`FLAG_SECURE`). Debug builds allow screenshots on purpose. In a browser this cannot be enforced, only discouraged.
+- **Screenshots/recording are blocked** in the Android release build (`FLAG_SECURE`). Debug builds allow screenshots on purpose. In a browser screenshots are allowed (it cannot be enforced there).
 
 ## Run locally
 ```powershell

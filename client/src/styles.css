@@ -606,7 +606,6 @@ button { font: inherit; cursor: pointer; border: 0; color: inherit; }
 .safety { font: 700 1.25rem ui-monospace, Consolas, monospace; letter-spacing: .08em; padding: 6px 0; }
 
 /* Hides the screen when the window loses focus or capture keys are pressed */
-.shield { position: fixed; inset: 0; background: var(--bg); z-index: 99; }
 
 
 

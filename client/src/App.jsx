@@ -11,7 +11,7 @@ import Icon from './Icon.jsx';
 import { OnlineContext } from './OnlineContext.js';
 import { SERVER } from './config.js';
 import { getIdentity, resetIdentity } from './identity.js';
-import { isNative, startWatcher, stopWatcher, wipeWatcher } from './watcher.js';
+import { startWatcher, stopWatcher, wipeWatcher } from './watcher.js';
 import { serial, beginAttempt, finishAttempt, silentWipe, flushQueue, readQueue } from './autowipe.js';
 
 const WAIT_WINDOW = 30 * 60 * 1000;
@@ -20,7 +20,7 @@ export default function App() {
   const [profile, setProfile] = useState(initProfile);
   const [unlocked, setUnlocked] = useState(false);
   const [pings, setPings] = useState({ owner: 0, guest: 0 }); // time of the newest message from the friend, per chat
-  const hidden = useScreenGuard();
+  useScreenGuard();
   const unlockedRef = useRef(false);
   const activeRoom = useRef(null); // which chat is open right now ('owner' | 'guest' | null)
   useEffect(() => { unlockedRef.current = unlocked; }, [unlocked]);
@@ -133,8 +133,6 @@ export default function App() {
   return (
     <OnlineContext.Provider value={online}>
       {screen}
-      {/* browsers only: the Android app blocks capture natively, and a lost focus event must not cover the chat */}
-      {!isNative && hidden && unlocked && <div className="shield" />}
     </OnlineContext.Provider>
   );
 }
