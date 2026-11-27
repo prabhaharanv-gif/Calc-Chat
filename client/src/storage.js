@@ -15,8 +15,5 @@ const rand = (n) => crypto.getRandomValues(new Uint8Array(n));
 export const randomCode = () => Array.from(rand(8), (b) => ALPHABET[b % 32]).join('');
 export const randomSecret = () => Array.from(rand(24), (b) => b.toString(16).padStart(2, '0')).join('');
 
-export function initProfile() {
-  const p = load();
-  if (p.ownCode && p.ownSecret) return p;
-  return save({ ownCode: randomCode(), ownSecret: randomSecret() });
-}
+// A chat code exists only after the person taps "Create a chat" (an existing one is kept).
+export const newChat = () => ({ ownCode: randomCode(), ownSecret: randomSecret() });

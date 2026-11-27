@@ -33,7 +33,7 @@ Six classic mini games, free and without ads:
 Your scores are saved on your device.
 
 PRIVATE CHAT
-- No sign-up, no phone number, no email address. Every user gets a personal code; share it with one friend to start a one-to-one chat.
+- No sign-up, no phone number, no email address. Create a chat to get a code and share it with one friend, or join with their code, for a one-to-one chat.
 - End-to-end encrypted text, photos, voice messages, videos and files. The server only relays encrypted data and cannot read it.
 - Messages and media are deleted automatically after 30 minutes and are kept only in the server's memory, never in a database.
 - Reply, edit, delete for everyone, react with emoji, or clear the whole chat for both people at any time.

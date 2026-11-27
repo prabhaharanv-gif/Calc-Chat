@@ -13,8 +13,8 @@ The app needs no account or login. The private chat is hidden behind a gesture a
 1. First launch: enter any player name and any 4-8 digit profile code (this code is also the passcode for the chat), then tap "Start playing".
 2. On the games screen, press and hold the title "Gamaroon" (or any game title) for 2 seconds. Enter the code you chose. The chat area opens.
    (Settings -> Hold time can be set to "tap" so a single tap opens it. Settings -> Passcode lock can be switched off.)
-3. "My chat" shows your personal 8-letter code. To try the chat you need a second device or emulator running the same app:
-   on the second device open the chat area, tap the "+" button, enter the first device's code and tap "Join chat". Then open the chat on both devices and exchange messages.
+3. Tap "Create a chat": a window shows an 8-letter code. To try the chat you need a second device or emulator running the same app:
+   on the second device open the chat area, tap "Join a chat", enter the first device's code and tap "Join chat". Then open the chat on both devices and exchange messages.
 4. Games (Snake, 2048, Memory, Tic Tac Toe, Mines, Slide) are playable from the first screen without any of the above.
 ```
 

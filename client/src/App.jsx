@@ -4,7 +4,7 @@ import Setup from './Setup.jsx';
 import Home from './Home.jsx';
 import { post } from './api.js';
 import { verifyPin } from './pinhash.js';
-import { initProfile, load, save } from './storage.js';
+import { load, save } from './storage.js';
 import { useScreenGuard } from './useScreenGuard.js';
 import { useInbox } from './useInbox.js';
 import Icon from './Icon.jsx';
@@ -17,7 +17,7 @@ import { serial, beginAttempt, finishAttempt, silentWipe, flushQueue, readQueue 
 const WAIT_WINDOW = 30 * 60 * 1000;
 
 export default function App() {
-  const [profile, setProfile] = useState(initProfile);
+  const [profile, setProfile] = useState(load);
   const [unlocked, setUnlocked] = useState(false);
   const [pings, setPings] = useState({ owner: 0, guest: 0 }); // time of the newest message from the friend, per chat
   useScreenGuard();
@@ -55,13 +55,15 @@ export default function App() {
     (async () => {
       const id = await getIdentity();
       if (dead) return;
-      const rooms = [{ role: 'owner', code: profile.ownCode, secret: profile.ownSecret, pub: id?.pubJson }];
+      const rooms = [];
+      if (profile.ownCode) rooms.push({ role: 'owner', code: profile.ownCode, secret: profile.ownSecret, pub: id?.pubJson });
       if (profile.joined) rooms.push({ role: 'guest', code: profile.joined.code, secret: profile.joined.secret, pub: id?.pubJson });
-      startWatcher({ server: SERVER, rooms });
+      if (rooms.length) startWatcher({ server: SERVER, rooms });
+      else stopWatcher(); // no chat yet: nothing to listen for
     })();
     return () => { dead = true; };
   }, [profile.passHash, notifyOn, profile.ownCode, profile.ownSecret, profile.joined?.code, profile.joined?.secret]);
-  const online = friendOn.owner || (!!profile.joined && friendOn.guest);
+  const online = (!!profile.ownCode && friendOn.owner) || (!!profile.joined && friendOn.guest);
   useEffect(() => { if (!unlocked) setChatOpen(false); }, [unlocked]);
   // A new code / a different friend starts fresh.
   useEffect(() => { setPings((p) => ({ ...p, owner: 0 })); }, [profile.ownCode]);
@@ -75,7 +77,7 @@ export default function App() {
   }, []);
 
   const waiting = (role) => Date.now() - pings[role] < WAIT_WINDOW && pings[role] > (profile.seen?.[role] || 0);
-  const signal = profile.notify !== false && (waiting('owner') || (!!profile.joined && waiting('guest')));
+  const signal = profile.notify !== false && ((!!profile.ownCode && waiting('owner')) || (!!profile.joined && waiting('guest')));
 
 
   // Server deletions that are still waiting for the server's confirmation (after a silent auto-wipe) are retried

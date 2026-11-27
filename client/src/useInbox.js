@@ -25,7 +25,8 @@ export function useInbox(profile, armed, onPing, onFriend, onClosed) {
     (async () => {
       const id = await getIdentity();
       if (dead) return;
-      const rooms = [{ role: 'owner', code: profile.ownCode, secret: profile.ownSecret }];
+      const rooms = [];
+      if (profile.ownCode) rooms.push({ role: 'owner', code: profile.ownCode, secret: profile.ownSecret });
       if (joinedCode) rooms.push({ role: 'guest', code: joinedCode, secret: joinedSecret });
       for (const r of rooms) {
         const s = io(SERVER || undefined, {

@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Chat from './Chat.jsx';
 import Icon from './Icon.jsx';
+import JoinCard from './JoinCard.jsx';
 import { post } from './api.js';
 import { queueTargets, flushQueue } from './autowipe.js';
 import { useBack } from './back.js';
-import { randomCode, randomSecret, load } from './storage.js';
+import { newChat, randomSecret, load } from './storage.js';
 import { getIdentity } from './identity.js';
 import { isNative, getSecure, setSecure } from './watcher.js';
 
@@ -56,6 +57,7 @@ export default function Home({ profile, update, onLock, theme, onTheme, activeRo
     setRenaming(null);
   };
   const [ask, setAsk] = useState(null); // in-app confirm dialog (native confirm() is blocked in some app webviews)
+  const [showCode, setShowCode] = useState(false); // window with my chat code, opened by "Create a chat"
 
   const flash = useCallback((text, err = false) => {
     clearTimeout(timer.current);
@@ -102,12 +104,14 @@ export default function Home({ profile, update, onLock, theme, onTheme, activeRo
   useBack(() => {
     if (view) return false; // the open chat handles it
     if (ask) setAsk(null);
+    else if (showCode) setShowCode(false);
     else if (tab !== 'chat') setTab('chat');
     else return false;
     return true;
   });
 
   const host = useCallback(async () => {
+    if (!profile.ownCode) return; // no chat created yet
     try {
       const id = await getIdentity();
       const r = await post('/api/host', { code: profile.ownCode, secret: profile.ownSecret, pub: id?.pubJson });
@@ -127,15 +131,30 @@ export default function Home({ profile, update, onLock, theme, onTheme, activeRo
   };
 
   const copy = async () => {
-    try { await navigator.clipboard.writeText(profile.ownCode); flash('Code copied'); } catch { flash('Copy blocked by the browser', true); }
+    try {
+      await navigator.clipboard.writeText(profile.ownCode);
+      setShowCode(false); // copied: the code window has done its job
+      flash('Code copied');
+    } catch { flash('Copy blocked by the browser', true); } // stays open, so the code can still be read
   };
   const share = () => navigator.share?.({ text: `Join my private chat. Code: ${profile.ownCode}` }).catch(() => {});
 
-  const newCode = () => setAsk({ text: 'Delete this chat? The old code and its messages will be deleted and a new code is created.', yes: 'Delete', run: doNewCode });
-  const doNewCode = async () => {
+  // The first tap creates the chat and shows its code; later taps show the same code again.
+  const [fresh, setFresh] = useState(false); // this window shows a chat that was only just created
+  const create = () => {
+    setFresh(!profile.ownCode);
+    if (!profile.ownCode) update(newChat());
+    setShowCode(true);
+  };
+  // A new chat appears in the list only once its code window has been closed.
+  const listOwn = !!profile.ownCode && !(showCode && fresh);
+
+  const newCode = () => setAsk({ text: 'Get a new code? The old code and its messages will be deleted.', yes: 'New code', run: () => dropOwn(newChat(), 'New code created') });
+  const deleteOwn = () => setAsk({ text: 'Delete this chat? Its code and messages will be deleted.', yes: 'Delete', run: () => dropOwn({ ownCode: undefined, ownSecret: undefined }, 'Chat deleted') });
+  const dropOwn = async (next, message) => {
     const old = { code: profile.ownCode, secret: profile.ownSecret };
-    update({ ownCode: randomCode(), ownSecret: randomSecret() }); // first, so nothing here re-opens the old chat
-    flash('New code created');
+    update(next); // first, so nothing here re-opens the old chat
+    flash(message);
     let done = false;
     try { done = (await post('/api/close', old)).ok; } catch { /* offline */ }
     if (!done) { queueTargets([old]); flushQueue(post); }
@@ -173,7 +192,7 @@ export default function Home({ profile, update, onLock, theme, onTheme, activeRo
     if (!done) { queueTargets([left]); flushQueue(post); }
   };
 
-  if (view === 'owner') {
+  if (view === 'owner' && profile.ownCode) {
     return <Chat role="owner" code={profile.ownCode} secret={profile.ownSecret} name={profile.name} hidden={!!profile.hide?.owner}
       onBack={() => setView(null)} onLock={onLock} theme={theme} onTheme={onTheme} onSeen={onSeen} />;
   }
@@ -196,7 +215,7 @@ export default function Home({ profile, update, onLock, theme, onTheme, activeRo
         ) : (
           <div className="row">
             <button className="iconbtn glass" onClick={() => setTab('chat')} aria-label="Back"><Icon name="back" /></button>
-            <div className="hm-name">{tab === 'join' ? 'Join a friend' : 'Settings'}</div>
+            <div className="hm-name">{tab === 'join' ? 'Join a chat' : 'Settings'}</div>
           </div>
         )}
         <div className="row">
@@ -212,28 +231,21 @@ export default function Home({ profile, update, onLock, theme, onTheme, activeRo
         <div className={`hm-stack ${tab === 'settings' ? 'set' : ''}`} key={tab}>
           {tab === 'chat' && (
             <>
-              <section className="hm-pass">
-                <div className="hm-pass-top">
-                  <span><Icon name="lock" size={12} />PRIVATE PASS</span>
-                  <span className="hm-pass-n">{profile.name}</span>
-                </div>
-                <button className="hm-pass-code" onClick={copy} aria-label="Copy your code">
-                  {[0, 4].map((s) => (
-                    <span className="hm-pass-g" key={s}>{profile.ownCode.slice(s, s + 4)}</span>
-                  ))}
+              <div className="hm-start">
+                <button className="hm-opt main" onClick={create}>
+                  <span className="hm-opt-i"><Icon name="plus" size={24} /></span>
+                  <b>Create a chat</b>
+                  <small>{profile.ownCode ? 'Show your code' : 'Get a new code to share'}</small>
                 </button>
-                <div className="hm-pass-foot">
-                  <span>Tap the code to copy</span>
-                  <div className="hm-actions">
-                    {navigator.share && <button className="hm-pb" onClick={share} aria-label="Share code"><Icon name="share" size={16} /></button>}
-                    <button className="hm-pb" onClick={copy} aria-label="Copy code"><Icon name="copy" size={16} /></button>
-                    <button className="hm-pb" onClick={newCode} aria-label="New code"><Icon name="refresh" size={16} /></button>
-                  </div>
-                </div>
-              </section>
+                <button className="hm-opt" onClick={() => setTab('join')}>
+                  <span className="hm-opt-i"><Icon name="user" size={24} /></span>
+                  <b>Join a chat</b>
+                  <small>{profile.joined ? 'Already joined' : "Enter a friend's code"}</small>
+                </button>
+              </div>
 
-              <div className="hm-sec">YOUR CHATS</div>
-              {[['owner', newCode, 'Delete'], ...(profile.joined ? [['guest', leave, 'Leave']] : [])].map(([role, act, label]) => {
+              {(listOwn || profile.joined) && <div className="hm-sec">YOUR CHATS</div>}
+              {[...(listOwn ? [['owner', deleteOwn, 'Delete']] : []), ...(profile.joined ? [['guest', leave, 'Leave']] : [])].map(([role, act, label]) => {
                 const visible = !profile.hide?.[role];
                 return (
                   <article className="hm-chat" key={role}>
@@ -272,27 +284,8 @@ export default function Home({ profile, update, onLock, theme, onTheme, activeRo
           )}
 
           {tab === 'join' && (
-            <section className="hm-card">
-              <div className="hm-bigicon"><Icon name="user" size={28} /></div>
-              <h2>Join a friend</h2>
-              {profile.joined ? (
-                <>
-                  <p>You are connected with</p>
-                  <Tiles code={profile.joined.code} small />
-                  <button className="hm-cta" onClick={() => setView('guest')}><Icon name="message" size={20} />Open chat</button>
-                  <button className="hm-link bad" onClick={leave}>Leave this chat</button>
-                </>
-              ) : (
-                <>
-                  <p>Enter the 8-letter code your friend shared with you.</p>
-                  <form onSubmit={join} className="hm-joinform">
-                    <input placeholder="ENTER CODE" value={joinInput} maxLength={12} autoCapitalize="characters"
-                      autoComplete="off" spellCheck="false" onChange={(e) => setJoinInput(e.target.value)} />
-                    <button className="hm-cta" disabled={busy}>{busy ? 'Joining...' : 'Join chat'}</button>
-                  </form>
-                </>
-              )}
-            </section>
+            <JoinCard joined={profile.joined} value={joinInput} onChange={setJoinInput} onSubmit={join} busy={busy}
+              onOpen={() => setView('guest')} onLeave={leave} />
           )}
 
           {tab === 'settings' && (
@@ -390,6 +383,24 @@ export default function Home({ profile, update, onLock, theme, onTheme, activeRo
         </div>
       </main>
 
+      {showCode && profile.ownCode && (
+        <div className="hm-dlg" onClick={() => setShowCode(false)}>
+          <div className="hm-dlgbox hm-codebox" role="dialog" aria-label="Your chat code" onClick={(e) => e.stopPropagation()}>
+            <b>Your chat code</b>
+            <button className="hm-codetap" onClick={copy} aria-label="Copy your code"><Tiles code={profile.ownCode} small /></button>
+            <p>Share this code with one friend. They tap &quot;Join a chat&quot; and enter it.</p>
+            <div className="hm-codeacts">
+              <button onClick={copy}><Icon name="copy" size={16} />Copy</button>
+              {navigator.share && <button onClick={share}><Icon name="share" size={16} />Share</button>}
+              <button onClick={newCode}><Icon name="refresh" size={16} />New code</button>
+            </div>
+            <div className="hm-dlgbtns">
+              <button onClick={() => setShowCode(false)}>Done</button>
+              <button onClick={() => { setShowCode(false); setView('owner'); }}>Open chat</button>
+            </div>
+          </div>
+        </div>
+      )}
       {ask && (
         <div className="hm-dlg" onClick={() => setAsk(null)}>
           <div className="hm-dlgbox" onClick={(e) => e.stopPropagation()}>
@@ -403,9 +414,6 @@ export default function Home({ profile, update, onLock, theme, onTheme, activeRo
       )}
       {toast && <div className={`hm-toast ${toast.err ? 'err' : ''}`}>{toast.text}</div>}
 
-      {tab === 'chat' && (
-        <button className="hm-fab" onClick={() => setTab('join')} aria-label="Join a friend's chat"><Icon name="plus" size={26} /></button>
-      )}
     </div>
   );
 }
