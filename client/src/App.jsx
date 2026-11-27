@@ -11,7 +11,7 @@ import Icon from './Icon.jsx';
 import { OnlineContext } from './OnlineContext.js';
 import { SERVER } from './config.js';
 import { getIdentity, resetIdentity } from './identity.js';
-import { startWatcher, stopWatcher, wipeWatcher } from './watcher.js';
+import { isNative, startWatcher, stopWatcher, wipeWatcher } from './watcher.js';
 import { serial, beginAttempt, finishAttempt, silentWipe, flushQueue, readQueue } from './autowipe.js';
 
 const WAIT_WINDOW = 30 * 60 * 1000;
@@ -43,7 +43,9 @@ export default function App() {
   const [friendOn, setFriendOn] = useState({ owner: false, guest: false }); // is the friend inside the chat right now?
   const [chatOpen, setChatOpen] = useState(false); // the chat box itself is on screen (no Online button there)
   const onFriend = useCallback((role, on) => setFriendOn((f) => (f[role] === on ? f : { ...f, [role]: on })), []);
-  useInbox(profile, !!profile.passHash, onPing, onFriend);
+  // The owner deleted the chat we had joined: forget it, so a new code can be entered.
+  const onClosed = useCallback((code) => { if (load().joined?.code === code) update({ joined: null }); }, [update]);
+  useInbox(profile, !!profile.passHash, onPing, onFriend, onClosed);
 
   // Android: keep the background watcher running so a generic game notification can appear while the app is closed.
   const notifyOn = profile.notify !== false;
@@ -54,7 +56,7 @@ export default function App() {
       const id = await getIdentity();
       if (dead) return;
       const rooms = [{ role: 'owner', code: profile.ownCode, secret: profile.ownSecret, pub: id?.pubJson }];
-      if (profile.joined) rooms.push({ role: 'guest', code: profile.joined.code, secret: profile.joined.secret });
+      if (profile.joined) rooms.push({ role: 'guest', code: profile.joined.code, secret: profile.joined.secret, pub: id?.pubJson });
       startWatcher({ server: SERVER, rooms });
     })();
     return () => { dead = true; };
@@ -123,7 +125,7 @@ export default function App() {
     screen = (
       <div className="homein">
         <Home profile={profile} update={update} onLock={() => setUnlocked(false)} theme={theme} onTheme={toggleTheme}
-          activeRoom={activeRoom} onSeen={markSeen} onView={(v) => setChatOpen(!!v)} />
+          activeRoom={activeRoom} onSeen={markSeen} onClosed={onClosed} onView={(v) => setChatOpen(!!v)} />
       </div>
     );
   }
@@ -131,7 +133,8 @@ export default function App() {
   return (
     <OnlineContext.Provider value={online}>
       {screen}
-      {hidden && unlocked && <div className="shield" />}
+      {/* browsers only: the Android app blocks capture natively, and a lost focus event must not cover the chat */}
+      {!isNative && hidden && unlocked && <div className="shield" />}
     </OnlineContext.Provider>
   );
 }

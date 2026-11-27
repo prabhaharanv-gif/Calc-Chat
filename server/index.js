@@ -15,11 +15,14 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = process.env.PORT || 4000;
 const MSG_TTL = Number(process.env.MSG_TTL_MS) || 30 * 60 * 1000; // 30 minutes
 const SWEEP_MS = Number(process.env.SWEEP_MS) || 30 * 1000;
-const ROOM_IDLE = 24 * 60 * 60 * 1000; // empty room with no messages is forgotten after 24h
+const ROOM_IDLE = Number(process.env.ROOM_IDLE_MS) || 24 * 60 * 60 * 1000; // nobody watching + no messages: forgotten after 24h
 const MAX_FILE = 25 * 1024 * 1024; // 25 MB per media message
 const MAX_TEXT = 20000; // bytes of encrypted text per message
 const MAX_META = 2000; // bytes of encrypted media metadata
-const ROOM_CAP = 200 * 1024 * 1024; // 200 MB of media per room (oldest dropped first)
+const ROOM_CAP = Number(process.env.ROOM_CAP) || 60 * 1024 * 1024; // media per room (oldest dropped first)
+// Media of ALL rooms together. Everything lives in RAM, so this keeps a small server from running out of memory
+// (which would restart it and lose every chat).
+const TOTAL_CAP = Number(process.env.TOTAL_CAP) || 90 * 1024 * 1024;
 const MSG_TYPES = ['text', 'image', 'audio', 'video', 'file'];
 const REACTIONS = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
 
@@ -43,7 +46,7 @@ const toBuf = (v) =>
     : ArrayBuffer.isView(v) ? Buffer.from(v.buffer, v.byteOffset, v.byteLength) : null;
 
 // Display names are optional, kept in RAM only, and shown to the other person.
-const cleanName = (n) => String(n || '').replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, 24);
+const cleanName = (n) => (typeof n === 'string' ? n.replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, 24) : '');
 // Public keys (ECDH P-256 JWK as a JSON string) are relayed so the two devices can derive a shared secret.
 const cleanPub = (p) => (typeof p === 'string' && p.length > 0 && p.length <= 400 ? p : '');
 
@@ -93,8 +96,26 @@ const server = http.createServer(app);
 const io = new Server(server, {
   cors: { origin: '*' },
   maxHttpBufferSize: MAX_FILE + 1024 * 1024,
-  pingTimeout: 60000,
+  pingTimeout: 60000, // generous: a large photo or video on a slow network delays the ping replies
 });
+
+// Keep the media of all rooms under TOTAL_CAP: the oldest media message anywhere is removed first.
+function trimMedia() {
+  let total = 0;
+  for (const r of rooms.values()) for (const m of r.messages) total += m.data?.length || 0;
+  while (total > TOTAL_CAP) {
+    let code = null, oldest = null;
+    for (const [c, r] of rooms) {
+      const m = r.messages.find((x) => x.data);
+      if (m && (!oldest || m.time < oldest.time)) { oldest = m; code = c; }
+    }
+    if (!oldest) return;
+    const r = rooms.get(code);
+    r.messages = r.messages.filter((x) => x !== oldest);
+    total -= oldest.data.length;
+    io.to(code).emit('deleted', { id: oldest.id });
+  }
+}
 
 async function presenceState(code) {
   const room = rooms.get(code);
@@ -195,7 +216,7 @@ app.post('/api/close', async (req, res) => {
   if (!role) return res.status(403).json({ error: 'forbidden' });
   if (role === 'owner') {
     // `silent` (auto-wipe): the other device just leaves quietly, with no "closed" alert.
-    io.to(code).emit('closed', { silent: silent === true });
+    io.to(code).to(`${code}:inbox`).emit('closed', { silent: silent === true });
     io.in(code).disconnectSockets(true);
     io.in(`${code}:inbox`).disconnectSockets(true);
     rooms.delete(code);
@@ -220,7 +241,7 @@ io.use((socket, next) => {
   list.push(now);
   connHits.set(ip, list);
   if (list.length > CONN_RATE) return next(new Error('rate'));
-  const { code, secret, name, pub, inbox, hidden } = socket.handshake.auth || {};
+  const { code, secret, name, pub, inbox, hidden, have } = socket.handshake.auth || {};
   if (!validCode(code) || !validSecret(secret)) return next(new Error('bad_auth'));
   const room = rooms.get(code);
   if (!room) return next(new Error('no_room'));
@@ -228,6 +249,8 @@ io.use((socket, next) => {
   if (!role) return next(new Error('forbidden'));
   // "inbox" sockets only listen for a tiny "new message" ping (no content, not counted as being in the chat).
   socket.data = { code, role, inbox: inbox === true || inbox === 'true', hidden: hidden === true || hidden === 'true' };
+  // ids of media messages the app still holds from before a reconnect: their bytes are not sent again
+  socket.data.have = Array.isArray(have) ? have.slice(0, 500).filter((x) => typeof x === 'string') : [];
   const n = cleanName(name);
   if (n) room.names[role] = n;
   const p = cleanPub(pub);
@@ -238,6 +261,7 @@ io.use((socket, next) => {
 io.on('connection', (socket) => {
   const { code, role } = socket.data;
   const room = rooms.get(code);
+  if (!room) { socket.disconnect(true); return; } // closed while this connection was being set up
   room.touched = Date.now();
   if (socket.data.inbox) {
     socket.join(`${code}:inbox`);
@@ -250,10 +274,19 @@ io.on('connection', (socket) => {
   }
   socket.join(code);
   markDelivered(code, role);
-  socket.emit('history', room.messages.filter((m) => m.expiresAt > Date.now()));
+  const have = new Set(socket.data.have);
+  socket.emit('history', room.messages.filter((m) => m.expiresAt > Date.now()).map((m) => {
+    if (!m.data || !have.has(m.id)) return m;
+    const { data, meta, ...rest } = m;
+    return { ...rest, kept: true };
+  }));
   presence(code);
 
-  socket.on('message', (m, ack) => {
+  // "Are you still there?" - the app asks after coming back to the screen, to spot a dead connection quickly.
+  socket.on('hb', (ack) => { if (!tooMany(socket, 'ev', EVENT_RATE) && typeof ack === 'function') ack(); });
+
+  socket.on('message', (m, reply) => {
+    const ack = typeof reply === 'function' ? reply : undefined; // anything else must not be called
     const r = rooms.get(code);
     if (!r || !m) return;
     if (tooMany(socket, 'msg', MSG_RATE) || tooMany(socket, 'ev', EVENT_RATE)) return ack?.({ ok: false, error: 'rate' });
@@ -279,6 +312,7 @@ io.on('connection', (socket) => {
       bytes -= r.messages.shift().data?.length || 0;
     }
     io.to(code).emit('message', msg);
+    trimMedia();
     // Tiny notification ping for devices that are not inside the chat (no message content).
     io.to(`${code}:inbox`).emit('ping', { from: role, name: r.names[role], time: now });
     ack?.({ ok: true });
@@ -362,8 +396,10 @@ setInterval(() => {
   const now = Date.now();
   for (const [code, room] of rooms) {
     room.messages = room.messages.filter((m) => m.expiresAt > now);
-    const live = io.sockets.adapter.rooms.get(code);
-    if (!live?.size && !room.messages.length && now - room.touched > ROOM_IDLE) rooms.delete(code);
+    // somebody in the chat, or only watching it (app locked / closed with the background watcher): keep the room
+    const watched = io.sockets.adapter.rooms.get(code)?.size || io.sockets.adapter.rooms.get(`${code}:inbox`)?.size;
+    if (watched) room.touched = now;
+    else if (!room.messages.length && now - room.touched > ROOM_IDLE) rooms.delete(code);
   }
   for (const [k, list] of hits) if (!list.some((t) => now - t < 60000)) hits.delete(k);
   for (const [k, list] of connHits) if (!list.some((t) => now - t < 60000)) connHits.delete(k);

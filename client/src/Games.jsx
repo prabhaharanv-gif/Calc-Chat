@@ -7,6 +7,7 @@ import Mines from './Mines.jsx';
 import Slide from './Slide.jsx';
 import GameHeader from './GameHeader.jsx';
 import PinPad from './PinPad.jsx';
+import { useBack } from './back.js';
 
 // The front screen: a normal-looking games app. Holding ANY game title (or this hub's title) for
 // ~2 seconds opens the hidden PIN pad. The titles turn green when a message is waiting.
@@ -79,6 +80,12 @@ export default function Games({ onCode, passLen, signal }) {
   const [cur, setCur] = useState(null);
   const [pinOpen, setPinOpen] = useState(false);
   const game = GAMES.find((g) => g.id === cur);
+  useBack(() => {
+    if (pinOpen) setPinOpen(false);
+    else if (cur) setCur(null);
+    else return false;
+    return true;
+  });
 
   if (game) {
     const Game = game.C;

@@ -11,7 +11,7 @@ export const MAX_FAILS = 3;
 export const QUEUE_KEY = 'cc_wipe_queue_v1';
 const PROFILE_KEY = 'cc_profile_v2';
 // Everything in the profile that belongs to chats: codes, secrets, friend, chat names, online switches, keys, trust, unread.
-export const CHAT_KEYS = ['ownCode', 'ownSecret', 'joined', 'chatNames', 'hide', 'e2e', 'trust', 'seen', 'pendingWipe'];
+export const CHAT_KEYS = ['ownCode', 'ownSecret', 'joined', 'chatNames', 'hide', 'e2e', 'trust', 'seen', 'pendingWipe', 'pendingJoin'];
 
 export const autoWipeOn = (profile = load()) => profile.autoWipe !== false;
 

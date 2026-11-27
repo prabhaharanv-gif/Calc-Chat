@@ -2,7 +2,9 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import Chat from './Chat.jsx';
 import Icon from './Icon.jsx';
 import { post } from './api.js';
-import { randomCode, randomSecret } from './storage.js';
+import { queueTargets, flushQueue } from './autowipe.js';
+import { useBack } from './back.js';
+import { randomCode, randomSecret, load } from './storage.js';
 import { getIdentity } from './identity.js';
 import { isNative, getSecure, setSecure } from './watcher.js';
 
@@ -34,7 +36,7 @@ function Tiles({ code, small }) {
   );
 }
 
-export default function Home({ profile, update, onLock, theme, onTheme, activeRoom, onSeen, onView }) {
+export default function Home({ profile, update, onLock, theme, onTheme, activeRoom, onSeen, onView, onClosed }) {
   const [view, setView] = useState(null); // null | 'owner' | 'guest'
   const [tab, setTab] = useState(profile.name ? 'chat' : 'settings');
   const [joinInput, setJoinInput] = useState('');
@@ -94,6 +96,17 @@ export default function Home({ profile, update, onLock, theme, onTheme, activeRo
   const signalOn = profile.notify !== false;
   const toggleSignal = () => update({ notify: !signalOn });
 
+  // The joined chat vanished (the owner deleted it): do not keep pointing at it.
+  useEffect(() => { if (view === 'guest' && !profile.joined) setView(null); }, [view, profile.joined]);
+
+  useBack(() => {
+    if (view) return false; // the open chat handles it
+    if (ask) setAsk(null);
+    else if (tab !== 'chat') setTab('chat');
+    else return false;
+    return true;
+  });
+
   const host = useCallback(async () => {
     try {
       const id = await getIdentity();
@@ -120,9 +133,12 @@ export default function Home({ profile, update, onLock, theme, onTheme, activeRo
 
   const newCode = () => setAsk({ text: 'Delete this chat? The old code and its messages will be deleted and a new code is created.', yes: 'Delete', run: doNewCode });
   const doNewCode = async () => {
-    try { await post('/api/close', { code: profile.ownCode, secret: profile.ownSecret }); } catch { /* offline */ }
-    update({ ownCode: randomCode(), ownSecret: randomSecret() });
+    const old = { code: profile.ownCode, secret: profile.ownSecret };
+    update({ ownCode: randomCode(), ownSecret: randomSecret() }); // first, so nothing here re-opens the old chat
     flash('New code created');
+    let done = false;
+    try { done = (await post('/api/close', old)).ok; } catch { /* offline */ }
+    if (!done) { queueTargets([old]); flushQueue(post); }
   };
 
   const join = async (e) => {
@@ -131,11 +147,15 @@ export default function Home({ profile, update, onLock, theme, onTheme, activeRo
     if (code.length !== 8) return flash(JOIN_ERRORS.bad_code, true);
     setBusy(true);
     try {
-      const secret = randomSecret();
+      // The same secret is used again for the same code: if an earlier try reached the server but the answer was lost,
+      // a new secret would be refused with "already has two people".
+      const prev = load().pendingJoin;
+      const secret = prev?.code === code ? prev.secret : randomSecret();
+      update({ pendingJoin: { code, secret } });
       const id = await getIdentity();
       const r = await post('/api/join', { code, secret, pub: id?.pubJson });
       if (r.ok) {
-        update({ joined: { code, secret } });
+        update({ joined: { code, secret }, pendingJoin: null });
         setJoinInput('');
         setView('guest');
       } else flash(JOIN_ERRORS[r.error] || 'Could not join.', true);
@@ -145,8 +165,12 @@ export default function Home({ profile, update, onLock, theme, onTheme, activeRo
 
   const leave = () => setAsk({ text: 'Leave this chat? Its messages will be deleted.', yes: 'Leave', run: doLeave });
   const doLeave = async () => {
-    try { await post('/api/close', profile.joined); } catch { /* offline */ }
-    update({ joined: null });
+    const left = profile.joined;
+    update({ joined: null }); // first, so nothing here joins it again
+    let done = false;
+    try { done = (await post('/api/close', left)).ok; } catch { /* offline */ }
+    // Not confirmed: keep trying later, otherwise our place stays taken and nobody can join with that code again.
+    if (!done) { queueTargets([left]); flushQueue(post); }
   };
 
   if (view === 'owner') {
@@ -155,7 +179,7 @@ export default function Home({ profile, update, onLock, theme, onTheme, activeRo
   }
   if (view === 'guest' && profile.joined) {
     return <Chat role="guest" code={profile.joined.code} secret={profile.joined.secret}
-      name={profile.name} hidden={!!profile.hide?.guest} onBack={() => setView(null)} onLock={onLock} theme={theme} onTheme={onTheme} onSeen={onSeen} />;
+      name={profile.name} hidden={!!profile.hide?.guest} onBack={() => setView(null)} onLock={onLock} theme={theme} onTheme={onTheme} onSeen={onSeen} onClosed={onClosed} />;
   }
 
   return (

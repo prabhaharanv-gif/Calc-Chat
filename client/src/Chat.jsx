@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { io } from 'socket.io-client';
-import { SERVER } from './config.js';
-import { post } from './api.js';
+import { SERVER, SOCKET_OPTS } from './config.js';
 import Icon from './Icon.jsx';
 import { deriveKey, encryptBytes, decryptBytes, encText, decText, safetyNumber } from './e2e.js';
 import { getIdentity } from './identity.js';
 import { load, save } from './storage.js';
-import { rejoinGuest } from './rejoin.js';
+import { rejoinGuest, rehostOwner } from './rejoin.js';
+import { keepAlive } from './keepalive.js';
+import { useBack } from './back.js';
 
 const MAX_FILE = 25 * 1024 * 1024;
 const REACTIONS = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
@@ -51,7 +52,7 @@ async function open(m, key) {
   }
 }
 
-export default function Chat({ role, code, secret, name, hidden = false, onBack, onLock, theme, onTheme, onSeen }) {
+export default function Chat({ role, code, secret, name, hidden = false, onBack, onLock, theme, onTheme, onSeen, onClosed }) {
   const [msgs, setMsgs] = useState([]);
   const [text, setText] = useState('');
   const [status, setStatus] = useState('connecting');
@@ -76,12 +77,14 @@ export default function Chat({ role, code, secret, name, hidden = false, onBack,
   const inputRef = useRef(null);
   const keyBox = useRef({ pub: null, key: null, waiters: [], pending: null, activate: null, lastPresence: null });
   const chain = useRef(Promise.resolve());
+  const transfer = useRef({ history: false, uploads: 0 }); // large transfers in progress
 
   const setAll = (next) => { msgsRef.current = next; setMsgs(next); };
 
   useEffect(() => {
     let dead = false;
     let s = null;
+    let alive = null;
     const box = keyBox.current;
     box.pub = null;
     box.key = null;
@@ -102,34 +105,45 @@ export default function Chat({ role, code, secret, name, hidden = false, onBack,
         if (!box.key) return;
         try { s.emit('meta', await encText(box.key, name || '', { min: 64, max: 200 })); } catch { /* ignore */ }
       };
-      s = io(SERVER || undefined, { auth: { code, secret, pub: id.pubJson, hidden } });
+      // On every (re)connect the server is told which media this screen already holds, so it is not downloaded again.
+      const auth = (send) => send({ code, secret, pub: id.pubJson, hidden, have: msgsRef.current.filter((m) => m.url).map((m) => m.id) });
+      s = io(SERVER || undefined, { ...SOCKET_OPTS, auth });
       sock.current = s;
+      alive = keepAlive(s, () => transfer.current.history || transfer.current.uploads > 0);
 
-      s.on('connect', () => { setStatus('online'); setError(''); sendMeta(); }); // the server forgets our encrypted name when it restarts
-      s.on('disconnect', () => setStatus('offline'));
+      s.on('connect', () => { transfer.current.history = true; setStatus('online'); setError(''); sendMeta(); }); // the server forgets our encrypted name when it restarts
+      s.on('disconnect', () => { transfer.current = { history: false, uploads: 0 }; setStatus('offline'); });
       s.on('connect_error', async (e) => {
-        if (e.message === 'no_room' && role === 'owner') {
-          try { await post('/api/host', { code, secret, pub: id.pubJson }); setTimeout(() => s.connect(), 300); return; } catch { /* fall through */ }
-        }
+        if (e.message === 'no_room' && role === 'owner' && await rehostOwner({ code, secret, pub: id.pubJson })) { alive.retry(300); return; }
         if (role === 'guest' && (e.message === 'no_room' || e.message === 'forbidden')) {
           // The server restarted and forgot the room: join again (same code + secret), or wait for the owner to re-open it.
           const r = await rejoinGuest({ code, secret, pub: id.pubJson });
-          if (r === 'ok') { setTimeout(() => { if (!dead) s.connect(); }, 300); return; }
-          if (r === 'wait') { setError('Reconnecting...'); setStatus('offline'); setTimeout(() => { if (!dead) s.connect(); }, 5000); return; }
+          if (r === 'ok') { alive.retry(300); return; }
+          if (r === 'wait') { setError('Reconnecting...'); setStatus('offline'); alive.retry(5000); return; }
         }
         if (e.message === 'no_room') setError('Chat not available yet. Ask the owner to open the app.');
         else if (e.message === 'forbidden') setError('You no longer have access to this chat.');
         else setError('Cannot reach server. Retrying...');
         setStatus('offline');
+        if (!s.active && e.message !== 'forbidden') alive.retry(e.message === 'rate' ? 20000 : 5000);
       });
 
-      s.on('history', (h) => enqueue(async () => {
-        const key = await waitKey();
-        const out = [];
-        for (const m of h) out.push(await open(m, key));
-        revoke(msgsRef.current);
-        setAll(out);
-      }));
+      s.on('history', (h) => {
+        transfer.current.history = false;
+        enqueue(async () => {
+          const key = await waitKey();
+          const held = new Map(msgsRef.current.map((m) => [m.id, m]));
+          const out = [];
+          for (const m of h) {
+            if (!m.kept) { out.push(await open(m, key)); continue; }
+            const old = held.get(m.id); // media we still have: keep it, take the newer reactions / receipts
+            if (old) { const { kept, ...rest } = m; out.push({ ...old, ...rest }); }
+          }
+          const urls = new Set(out.map((m) => m.url));
+          revoke(msgsRef.current.filter((m) => !urls.has(m.url)));
+          setAll(out);
+        });
+      });
       s.on('message', (m) => enqueue(async () => {
         const o = await open(m, await waitKey());
         setAll([...msgsRef.current, o]);
@@ -159,7 +173,11 @@ export default function Chat({ role, code, secret, name, hidden = false, onBack,
         setEditing(null);
         setMenu(null);
       }));
-      s.on('closed', (d) => { if (!d?.silent) alert('This chat was closed by the owner.'); onBack(); });
+      s.on('closed', (d) => {
+        if (!d?.silent && role === 'guest') alert('This chat was closed by the owner.');
+        onBack();
+        if (role === 'guest') onClosed?.(code);
+      });
 
       // The friend's public key arrives here; combine it with ours to get the shared secret.
       // Trust on first use: the first safety number we see for this chat is remembered. If the friend's key later
@@ -220,6 +238,7 @@ export default function Chat({ role, code, secret, name, hidden = false, onBack,
     return () => {
       dead = true;
       clearInterval(timer);
+      alive?.stop();
       s?.disconnect();
       revoke(msgsRef.current);
       msgsRef.current = [];
@@ -287,8 +306,10 @@ export default function Chat({ role, code, secret, name, hidden = false, onBack,
   const transmitBlob = async (key, blob, type, extra, replyId) => {
     const meta = await encText(key, JSON.stringify({ name: blob.name || '', mime: blob.type || '', ...extra }), { min: 256, max: 1900 });
     const data = await encryptBytes(key, await blob.arrayBuffer(), { min: 4096, max: 26214400 - 64 });
+    transfer.current.uploads++;
     return new Promise((resolve) => {
       sock.current?.emit('message', { type, data, meta, replyTo: replyId }, (r) => {
+        transfer.current.uploads = Math.max(0, transfer.current.uploads - 1);
         if (!r?.ok) alert('Could not send (max 25 MB).');
         resolve();
       });
@@ -415,6 +436,13 @@ export default function Chat({ role, code, secret, name, hidden = false, onBack,
     });
     return Object.entries(groups);
   };
+
+  useBack(() => {
+    if (menu) setMenu(null);
+    else if (info) setInfo(false);
+    else onBack();
+    return true;
+  });
 
   const ctx = editing || replyTo;
 

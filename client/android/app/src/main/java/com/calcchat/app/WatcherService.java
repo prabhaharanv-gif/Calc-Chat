@@ -121,6 +121,12 @@ public class WatcherService extends Service {
             boolean ownerLost = msg.contains("no_room") && "owner".equals(role);
             // A guest whose room was forgotten joins again with the same code + secret.
             boolean guestLost = "guest".equals(role) && (msg.contains("no_room") || msg.contains("forbidden"));
+            // The server refused this connection for another reason (busy): this library does not retry by itself then.
+            if (!ownerLost && !guestLost && msg.contains("rate")) {
+                new Thread(() -> {
+                    try { Thread.sleep(20000); if (sockets.contains(s)) s.connect(); } catch (Exception ignored) { }
+                }).start();
+            }
             if (ownerLost || guestLost) {
                 new Thread(() -> {
                     try {
@@ -140,7 +146,9 @@ public class WatcherService extends Service {
                         // owner not back yet (404): try again in a few seconds
                         Thread.sleep(guestLost && status == 404 ? 5000 : 500);
                         if (!(guestLost && status == 409)) s.connect();
-                    } catch (Exception ignored) { }
+                    } catch (Exception e) { // no network right now: try the connection again shortly
+                        try { Thread.sleep(10000); if (sockets.contains(s)) s.connect(); } catch (Exception ignored) { }
+                    }
                 }).start();
             }
         });

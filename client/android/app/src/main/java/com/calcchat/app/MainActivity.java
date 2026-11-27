@@ -2,6 +2,7 @@ package com.calcchat.app;
 
 import android.os.Bundle;
 import android.view.WindowManager;
+import androidx.activity.OnBackPressedCallback;
 import com.getcapacitor.BridgeActivity;
 
 public class MainActivity extends BridgeActivity {
@@ -16,5 +17,14 @@ public class MainActivity extends BridgeActivity {
         }
         registerPlugin(WatcherPlugin.class);
         super.onCreate(savedInstanceState);
+        // The back button goes one screen back inside the app (the page decides); it never closes the app.
+        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+            @Override
+            public void handleOnBackPressed() {
+                getBridge().getWebView().evaluateJavascript(
+                    "!!(window.ccBack && window.ccBack())",
+                    handled -> { if (!"true".equals(handled)) moveTaskToBack(true); });
+            }
+        });
     }
 }
