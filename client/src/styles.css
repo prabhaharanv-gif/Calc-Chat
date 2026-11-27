@@ -816,10 +816,11 @@ button { font: inherit; cursor: pointer; border: 0; color: inherit; }
 :root[data-theme='light'] .chat .bubble.me .quote b { color: #7a1630; }
 :root[data-theme='light'] .chat .bubble.me a { color: #7a1630; }
 :root[data-theme='dark'] .chat .bubble.me, :root:not([data-theme]) .chat .bubble.me {
-  background: #6e2a3e; color: #f7eef1; --text: #f7eef1; --muted: rgba(247,238,241,.6); box-shadow: none;
+  background: #b8f0ea; color: #06302c; --text: #06302c; --muted: rgba(6,48,44,.62); box-shadow: none;
 }
-:root[data-theme='dark'] .chat .bubble.me .quote, :root:not([data-theme]) .chat .bubble.me .quote { background: rgba(255,255,255,.12); }
-:root[data-theme='dark'] .chat .bubble.me .quote b, :root:not([data-theme]) .chat .bubble.me .quote b { color: #ffd3dd; }
+:root[data-theme='dark'] .chat .bubble.me .quote, :root:not([data-theme]) .chat .bubble.me .quote { background: rgba(6,48,44,.1); border-left-color: #0f6e6a; }
+:root[data-theme='dark'] .chat .bubble.me .quote b, :root:not([data-theme]) .chat .bubble.me .quote b { color: #0b5a56; }
+:root[data-theme='dark'] .chat .bubble.me a { color: #06302c; }
 :root[data-theme='dark'] .chat .bubble:not(.me), :root:not([data-theme]) .chat .bubble:not(.me) { background: #e6e3e7; }
 .pinfull:empty { display: none; }
 
@@ -884,8 +885,8 @@ button { font: inherit; cursor: pointer; border: 0; color: inherit; }
 .ticks.delivered { stroke: #9b1c3c; }
 /* Read = bright blue: clearly different from the rose bubble and the maroon sent/delivered ticks */
 .ticks.read { stroke: #0a7cff; }
-:root[data-theme='dark'] .chat .bubble.me .ticks, :root[data-theme='dark'] .chat .bubble.me .ticks.delivered { stroke: #f4b3c4; }
-:root[data-theme='dark'] .chat .bubble.me .ticks.read { stroke: #5db3ff; }
+:root[data-theme='dark'] .chat .bubble.me .ticks, :root[data-theme='dark'] .chat .bubble.me .ticks.delivered { stroke: #4d7a75; }
+:root[data-theme='dark'] .chat .bubble.me .ticks.read { stroke: #0a6fe0; }
 
 /* ticks: a little thinner and smaller (less bold) */
 .ticks { width: 19px; height: 15px; stroke-width: 2.7; margin-left: 4px; }
