@@ -24,7 +24,9 @@ const ROOM_CAP = Number(process.env.ROOM_CAP) || 60 * 1024 * 1024; // media per 
 // (which would restart it and lose every chat).
 const TOTAL_CAP = Number(process.env.TOTAL_CAP) || 90 * 1024 * 1024;
 const MSG_TYPES = ['text', 'image', 'audio', 'video', 'file'];
-const REACTIONS = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
+// A reaction is exactly one emoji (also flags, skin tones, joined emojis) - never free text.
+const ONE_EMOJI = /^(?:\p{Regional_Indicator}{2}|[0-9#*]\uFE0F?\u20E3|\p{Extended_Pictographic}[\uFE0F\p{Emoji_Modifier}\u{E0020}-\u{E007F}]*(?:\u200D\p{Extended_Pictographic}[\uFE0F\p{Emoji_Modifier}]*)*)$/u;
+const isEmoji = (s) => typeof s === 'string' && s.length <= 32 && ONE_EMOJI.test(s);
 
 /** code -> { ownerHash, guestHash|null, messages[], names, pubs, touched } */
 const rooms = new Map();
@@ -359,7 +361,7 @@ io.on('connection', (socket) => {
   socket.on('react', (p) => {
     if (tooMany(socket, 'ev', EVENT_RATE)) return;
     const msg = findMsg(p?.id);
-    if (!msg || !REACTIONS.includes(p.emoji)) return;
+    if (!msg || !isEmoji(p.emoji)) return;
     if (msg.reactions[role] === p.emoji) delete msg.reactions[role];
     else msg.reactions[role] = p.emoji;
     io.to(code).emit('update', { id: msg.id, reactions: msg.reactions });

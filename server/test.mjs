@@ -7,6 +7,9 @@ const PORT = 4100;
 const base = `http://localhost:${PORT}`;
 const srv = spawn('node', ['index.js'], { env: { ...process.env, PORT, MSG_TTL_MS: '2500', SWEEP_MS: '300', PRIVACY_EMAIL: 'privacy@test.invalid' }, stdio: 'inherit' });
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+// wait until a condition holds (fixed delays are flaky on a busy computer)
+let slowest = 0;
+const until = async (fn, ms = 5000) => { const t = Date.now(); while (!fn() && Date.now() - t < ms) await wait(20); slowest = Math.max(slowest, Date.now() - t); };
 const post = async (p, b) => { const r = await fetch(base + p, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) }); return { status: r.status, ...(await r.json().catch(() => ({}))) }; };
 const connect = (code, secret, name, pub) => new Promise((res, rej) => {
   const s = io(base, { auth: { code, secret, name, pub }, transports: ['websocket'] });
@@ -114,16 +117,26 @@ try {
   console.log('ok  typing signal');
 
   // reactions / reply / edit / delete
-  const m0 = a.msgs[0];
+  // a fresh message: this section must finish within the short test lifetime of a message (2.5 s)
+  await emit(a, txt('react-here'));
+  await until(() => Buffer.from(a.msgs.at(-1)?.payload || '').toString() === 'react-here');
+  const m0 = a.msgs.at(-1);
   b.emit('react', { id: m0.id, emoji: '❤️' });
   await wait(200);
   assert.deepEqual(a.updates.at(-1), { id: m0.id, reactions: { guest: '❤️' } });
   b.emit('react', { id: m0.id, emoji: '❤️' });
   await wait(200);
   assert.deepEqual(a.updates.at(-1).reactions, {}, 'same reaction toggles off');
-  b.emit('react', { id: m0.id, emoji: '💩' });
-  await wait(150);
-  assert.deepEqual(a.updates.at(-1).reactions, {}, 'unknown emoji ignored');
+  for (const bad of ['abc', '<b>', '👍👍', '1', '', 'a\u200D👍', 5]) b.emit('react', { id: m0.id, emoji: bad });
+  await wait(300);
+  assert.deepEqual(a.updates.at(-1).reactions, {}, 'anything that is not one emoji is ignored');
+  for (const good of ['💩', '🇮🇳', '👍🏽', '👨‍👩‍👧', '1️⃣', '🏳️‍🌈']) {
+    b.emit('react', { id: m0.id, emoji: good });
+    await until(() => a.updates.at(-1).reactions.guest === good);
+    assert.deepEqual(a.updates.at(-1).reactions, { guest: good }, `any single emoji works: ${good}`);
+  }
+  b.emit('react', { id: m0.id, emoji: '🏳️‍🌈' });
+  await until(() => !a.updates.at(-1).reactions.guest);
   const before = a.updates.length;
   b.emit('edit', { id: m0.id, payload: Buffer.from('hacked') });
   b.emit('delete', { id: m0.id });
@@ -140,9 +153,9 @@ try {
   const ed = a.updates.at(-1);
   assert.equal(ed.id, m0.id); assert.equal(Buffer.from(ed.payload).toString(), 'ciphertext-v2'); assert.equal(ed.edited, true);
   a.emit('delete', { id: m0.id });
-  await wait(200);
+  await until(() => a.deleted.length && b.deleted.length);
   assert.deepEqual(b.deleted, [m0.id]); assert.deepEqual(a.deleted, [m0.id]);
-  console.log('ok  reaction / reply / edit / delete');
+  console.log(`ok  reaction / reply / edit / delete (slowest reply ${slowest} ms)`);
 
   a.emit('clear');
   await wait(300);

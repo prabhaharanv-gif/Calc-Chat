@@ -4,18 +4,22 @@ import { typingSender } from './src/typing.js';
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const sent = [];
-const t = typingSender((on) => sent.push(on), { every: 200, idle: 150 });
+const t = typingSender((on) => sent.push(on), { every: 100, idle: 500 });
 t.input('h'); t.input('he'); t.input('hel');
 assert.deepEqual(sent, [true], 'many keys, one signal');
+await wait(350); // thinking, with text still in the box
+assert.ok(sent.length >= 3 && sent.every(Boolean), 'stays on during a pause');
+await wait(400);
+assert.equal(sent.at(-1), false, 'switched off after a long silence');
+const n = sent.length;
 await wait(250);
-assert.deepEqual(sent, [true, false], 'stops after a pause');
+assert.equal(sent.length, n, 'nothing more after that');
 t.input('a'); t.input('');
-assert.deepEqual(sent.slice(2), [true, false], 'emptying the box stops it');
+assert.deepEqual(sent.slice(n), [true, false], 'emptying the box stops it');
 t.stop(); t.input('   ');
-assert.equal(sent.length, 4, 'nothing extra when there is nothing to stop');
-for (let i = 0; i < 6; i++) { t.input('abc'); await wait(60); }
-assert.ok(sent.slice(4).filter(Boolean).length >= 2, 'long typing keeps telling');
-t.stop();
-assert.equal(sent.at(-1), false);
-console.log('ok  typing signal is throttled and always ends');
+assert.equal(sent.length, n + 2, 'nothing extra when there is nothing to stop');
+t.input('abc'); t.stop();
+assert.deepEqual(sent.slice(n + 2), [true, false], 'sending / leaving stops it');
+console.log('ok  typing signal lasts while typing and always ends');
 console.log('\nTYPING TESTS PASSED');
+process.exit();

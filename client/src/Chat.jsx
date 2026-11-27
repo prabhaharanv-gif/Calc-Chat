@@ -9,6 +9,7 @@ import { rejoinGuest, rehostOwner } from './rejoin.js';
 import { keepAlive } from './keepalive.js';
 import { useBack } from './back.js';
 import { typingSender } from './typing.js';
+import EmojiPicker from './EmojiPicker.jsx';
 
 const MAX_FILE = 25 * 1024 * 1024;
 const REACTIONS = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
@@ -68,6 +69,7 @@ export default function Chat({ role, code, secret, name, hidden = false, onBack,
   const [recording, setRecording] = useState(false);
   const [menu, setMenu] = useState(null); // message whose action dropdown is open
   const [menuPos, setMenuPos] = useState(null); // bubble rectangle the dropdown hangs from
+  const [picker, setPicker] = useState(null); // message being reacted to with any emoji
   const [replyTo, setReplyTo] = useState(null);
   const [editing, setEditing] = useState(null);
   const [flash, setFlash] = useState(null);
@@ -81,7 +83,11 @@ export default function Chat({ role, code, secret, name, hidden = false, onBack,
     if (on) typingTimer.current = setTimeout(() => setPeerTyping(false), 5000);
   };
   const [typing] = useState(() => typingSender((on) => { if (sock.current?.connected) sock.current.volatile.emit('typing', on); }));
-  useEffect(() => () => { clearTimeout(typingTimer.current); typing.stop(); }, [typing]);
+  useEffect(() => {
+    const away = () => { if (document.visibilityState === 'hidden') typing.stop(); }; // app in the background
+    document.addEventListener('visibilitychange', away);
+    return () => { document.removeEventListener('visibilitychange', away); clearTimeout(typingTimer.current); typing.stop(); };
+  }, [typing]);
   const msgsRef = useRef([]);
   const recRef = useRef(null);
   const endRef = useRef(null);
@@ -457,8 +463,25 @@ export default function Chat({ role, code, secret, name, hidden = false, onBack,
     return Object.entries(groups);
   };
 
+  // The text box grows with its lines (up to a limit set in the styles).
+  useEffect(() => {
+    const el = inputRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${el.scrollHeight}px`;
+  }, [text]);
+  // Phone keyboards: Enter starts a new line (the Send button sends). Computer keyboards: Enter sends, Shift+Enter
+  // starts a new line.
+  const onKeyDown = (e) => {
+    if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing) return;
+    if (!window.matchMedia?.('(pointer: fine)').matches) return;
+    e.preventDefault();
+    e.currentTarget.form?.requestSubmit();
+  };
+
   useBack(() => {
-    if (menu) setMenu(null);
+    if (picker) setPicker(null);
+    else if (menu) setMenu(null);
     else if (info) setInfo(false);
     else onBack();
     return true;
@@ -577,7 +600,7 @@ export default function Chat({ role, code, secret, name, hidden = false, onBack,
           <Icon name="clip" size={20} />
           <input type="file" accept="image/*,video/*,audio/*,*/*" onChange={onPick} hidden />
         </label>
-        <input ref={inputRef} value={text} onChange={(e) => { setText(e.target.value); if (!hidden && !editing) typing.input(e.target.value); }}
+        <textarea ref={inputRef} rows={1} value={text} onKeyDown={onKeyDown} onChange={(e) => { setText(e.target.value); if (!hidden && !editing) typing.input(e.target.value); }}
           onBlur={() => typing.stop()} disabled={recording}
           placeholder={recording ? '● Recording... tap mic to send' : 'Type a message'} />
         {text.trim() ? (
@@ -615,7 +638,7 @@ export default function Chat({ role, code, secret, name, hidden = false, onBack,
         const isMine = menu.from === role;
         const canText = menu.type === 'text' && !menu.failed;
         const rows = 1 + (canText ? 1 : 0) + (isMine && canText ? 1 : 0) + (isMine ? 1 : 0);
-        const W = 224;
+        const W = 262;
         const H = 56 + rows * 38;
         const vw = window.innerWidth;
         const vh = window.innerHeight;
@@ -632,6 +655,7 @@ export default function Chat({ role, code, secret, name, hidden = false, onBack,
                 {REACTIONS.map((em) => (
                   <button key={em} className={`rbtn ${menu.reactions?.[role] === em ? 'on' : ''}`} onClick={() => doReact(em)}>{em}</button>
                 ))}
+                <button className="rbtn more" aria-label="More emojis" onClick={() => { setPicker(menu); closeMenu(); }}>+</button>
               </div>
               <button className="act" onClick={doReply}><Icon name="reply" size={17} />Reply</button>
               {canText && <button className="act" onClick={doCopy}><Icon name="copy" size={17} />Copy</button>}
@@ -641,6 +665,11 @@ export default function Chat({ role, code, secret, name, hidden = false, onBack,
           </div>
         );
       })()}
+
+      {picker && (
+        <EmojiPicker current={msgs.find((x) => x.id === picker.id)?.reactions?.[role]} onClose={() => setPicker(null)}
+          onPick={(em) => { react(picker.id, em); setPicker(null); }} />
+      )}
     </div>
   );
 }

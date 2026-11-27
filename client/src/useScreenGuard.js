@@ -15,7 +15,8 @@ export function useScreenGuard() {
         setTimeout(show, 1500);
       }
     };
-    const noMenu = (e) => e.preventDefault();
+    // no long-press / right-click menu, except in text boxes: that menu is how people copy and paste there
+    const noMenu = (e) => { if (!e.target?.closest?.('input, textarea')) e.preventDefault(); };
     window.addEventListener('blur', hide);
     window.addEventListener('focus', show);
     document.addEventListener('visibilitychange', vis);
