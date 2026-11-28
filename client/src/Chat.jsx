@@ -83,11 +83,8 @@ export default function Chat({ role, code, secret, name, hidden = false, onBack,
     if (on) typingTimer.current = setTimeout(() => setPeerTyping(false), 5000);
   };
   const [typing] = useState(() => typingSender((on) => { if (sock.current?.connected) sock.current.volatile.emit('typing', on); }));
-  useEffect(() => {
-    const away = () => { if (document.visibilityState === 'hidden') typing.stop(); }; // app in the background
-    document.addEventListener('visibilitychange', away);
-    return () => { document.removeEventListener('visibilitychange', away); clearTimeout(typingTimer.current); typing.stop(); };
-  }, [typing]);
+  // Typing stays on when the person switches to another window or app with unsent text (it ends by itself after 30 s).
+  useEffect(() => () => { clearTimeout(typingTimer.current); typing.stop(); }, [typing]);
   const msgsRef = useRef([]);
   const recRef = useRef(null);
   const endRef = useRef(null);
@@ -601,7 +598,7 @@ export default function Chat({ role, code, secret, name, hidden = false, onBack,
           <input type="file" accept="image/*,video/*,audio/*,*/*" onChange={onPick} hidden />
         </label>
         <textarea ref={inputRef} rows={1} value={text} onKeyDown={onKeyDown} onChange={(e) => { setText(e.target.value); if (!hidden && !editing) typing.input(e.target.value); }}
-          onBlur={() => typing.stop()} disabled={recording}
+          disabled={recording}
           placeholder={recording ? '● Recording... tap mic to send' : 'Type a message'} />
         {text.trim() ? (
           // onMouseDown/onTouchStart keep the text box focused, so tapping Send does not close the keyboard

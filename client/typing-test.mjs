@@ -19,7 +19,7 @@ assert.deepEqual(sent.slice(n), [true, false], 'emptying the box stops it');
 t.stop(); t.input('   ');
 assert.equal(sent.length, n + 2, 'nothing extra when there is nothing to stop');
 t.input('abc'); t.stop();
-assert.deepEqual(sent.slice(n + 2), [true, false], 'sending / leaving stops it');
+assert.deepEqual(sent.slice(n + 2), [true, false], 'sending / closing the chat stops it');
 console.log('ok  typing signal lasts while typing and always ends');
 console.log('\nTYPING TESTS PASSED');
 process.exit();

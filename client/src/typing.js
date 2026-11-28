@@ -1,6 +1,6 @@
-// Tells the friend "I am typing". It stays on while there is unsent text and the person stays in the box: "on" is
-// repeated every 2 seconds (the friend's screen forgets it after 5), and one "off" follows when the box is emptied,
-// the message is sent or the box is left. If nothing at all is typed for 30 seconds it is switched off too.
+// Tells the friend "I am typing". It stays on while there is unsent text, also after switching to another window:
+// "on" is repeated every 2 seconds (the friend's screen forgets it after 5), and one "off" follows when the box is
+// emptied, the message is sent or the chat is closed. If nothing at all is typed for 30 seconds it is switched off too.
 export function typingSender(send, { every = 2000, idle = 30000 } = {}) {
   let timer = null; // running = the friend is being told that we type
   let lastKey = 0;
