@@ -9,6 +9,7 @@ import { rejoinGuest, rehostOwner } from './rejoin.js';
 import { keepAlive } from './keepalive.js';
 import { useBack } from './back.js';
 import { typingSender } from './typing.js';
+import { createReminder } from './reminder.js';
 import EmojiPicker from './EmojiPicker.jsx';
 
 const MAX_FILE = 25 * 1024 * 1024;
@@ -74,6 +75,8 @@ export default function Chat({ role, code, secret, name, hidden = false, onBack,
   const [editing, setEditing] = useState(null);
   const [flash, setFlash] = useState(null);
   const sock = useRef(null);
+  const [reminder, setReminder] = useState(''); // "will be cleared in ... min" popup
+  const [remind] = useState(createReminder);
   const [peerTyping, setPeerTyping] = useState(false);
   const typingTimer = useRef(null);
   // The friend counts as typing until they say they stopped, a message arrives, or nothing is heard for a while.
@@ -262,6 +265,23 @@ export default function Chat({ role, code, secret, name, hidden = false, onBack,
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [code, secret, role]);
+
+  // Two reminders before messages reach their time limit; each stays for 8 seconds or until tapped.
+  useEffect(() => {
+    const look = () => {
+      if (document.visibilityState === 'hidden') return; // keep it for when the screen is looked at again
+      const text = remind(msgsRef.current);
+      if (text) setReminder(text);
+    };
+    look();
+    const t = setInterval(look, 2000);
+    return () => clearInterval(t);
+  }, [remind, msgs.length]);
+  useEffect(() => {
+    if (!reminder) return undefined;
+    const t = setTimeout(() => setReminder(''), 8000);
+    return () => clearTimeout(t);
+  }, [reminder]);
 
   // Read receipts: tell the sender which of their messages this screen has shown. Not sent while the screen is
   // hidden, or when you chose to appear offline in this chat.
@@ -500,6 +520,14 @@ export default function Chat({ role, code, secret, name, hidden = false, onBack,
         <button className="iconbtn" onClick={clearChat} aria-label="Clear chat for both"><Icon name="trash" /></button>
         <button className="iconbtn" onClick={onLock} aria-label="Lock"><Icon name="lock" /></button>
       </header>
+
+      {reminder && msgs.length > 0 && (
+        <div className="remindwrap">
+          <button className="remind" role="status" onClick={() => setReminder('')}>
+            <Icon name="clock" size={16} /><span>{reminder}</span><Icon name="x" size={14} />
+          </button>
+        </div>
+      )}
 
       <div className="msgs">
         {keyChange && (

@@ -942,3 +942,11 @@ button { font: inherit; cursor: pointer; border: 0; color: inherit; }
 .jn-btn:active { transform: scale(.985); }
 .jn-btn:disabled { background: var(--surface2); color: var(--muted); }
 .jn-note { display: inline-flex; align-items: center; gap: 6px; margin-top: 6px; font-size: .72rem; color: var(--muted); }
+
+/* small popup under the chat header: messages will clear soon */
+.remindwrap { position: relative; height: 0; z-index: 20; display: flex; justify-content: center; }
+.remind { position: absolute; top: 8px; display: flex; align-items: center; gap: 9px; width: max-content; max-width: calc(100% - 24px); padding: 10px 14px; border-radius: 14px; text-align: left;
+  font-size: .8rem; font-weight: 600; line-height: 1.35; color: var(--text); background: var(--surface); border: 1px solid var(--accent); box-shadow: 0 14px 30px -14px rgba(0,0,0,.45); animation: remindin .25s ease-out; }
+.remind svg { flex: none; color: var(--accent); }
+@keyframes remindin { from { opacity: 0; transform: translateY(-6px); } }
+@media (prefers-reduced-motion: reduce) { .remind { animation: none; } }
