@@ -50,6 +50,20 @@ try {
   assert.ok(owner.connected);
   console.log('ok  coming back to the screen reconnects');
 
+  // switching back to the screen while a connection is still being set up must not cut it off
+  const slow = io(base, { auth: { code: 'CCCC4444', secret: OWN }, transports: ['websocket'], forceNew: true });
+  sockets.push(slow);
+  const sk = keepAlive(slow);
+  let cut = 0;
+  slow.on('disconnect', () => cut++);
+  const engine = slow.io.engine;
+  listeners.visibilitychange.forEach((f) => f());
+  assert.equal(slow.io.engine, engine, 'the attempt in progress is kept');
+  for (let i = 0; i < 30 && !slow.connected; i++) await wait(100);
+  assert.ok(slow.connected && cut === 0);
+  sk.stop(); slow.disconnect();
+  console.log('ok  a connection in progress is left alone');
+
   // a removal ordered by the server is final (a left or deleted chat must not come back)
   await post('/api/join', { code: 'CCCC4444', secret: GUEST });
   const guest = io(base, { auth: { code: 'CCCC4444', secret: GUEST }, transports: ['websocket'] });

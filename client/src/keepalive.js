@@ -14,7 +14,10 @@ export function keepAlive(s, busy = () => false) {
   // Back on screen / network is back: reconnect now, or check that the open connection really works.
   const wake = () => {
     if (stopped || removed || document.visibilityState === 'hidden') return;
-    if (!s.connected) { s.disconnect(); s.connect(); return; }
+    if (!s.connected) {
+      if (s.io._readyState === 'opening') return; // already connecting: do not cut that attempt off
+      s.disconnect(); s.connect(); return;
+    }
     if (busy()) return;
     s.timeout(8000).emit('hb', (err) => { if (err && !stopped && !busy() && s.connected) s.io.engine.close(); });
   };

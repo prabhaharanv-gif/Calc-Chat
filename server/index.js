@@ -260,6 +260,25 @@ io.use((socket, next) => {
   next();
 });
 
+// The socket.io clients refuse a packet that carries more than 10 binary parts (and then reconnect for ever). Every
+// message has one to two, so the history packet takes only the first ones that fit; the rest follow one by one, in
+// order, as ordinary messages - which every app version understands.
+const MAX_PARTS = 10;
+const parts = (m) => [m.payload, m.data, m.meta].filter(Boolean).length;
+function sendHistory(socket, messages, have) {
+  // media the app still holds from before a reconnect is only marked as such, without its bytes
+  const slim = messages.map((m) => {
+    if (!m.data || !have.has(m.id)) return m;
+    const { data, meta, ...rest } = m;
+    return { ...rest, kept: true };
+  });
+  let used = 0;
+  let cut = 0;
+  while (cut < slim.length && used + parts(slim[cut]) <= MAX_PARTS) used += parts(slim[cut++]);
+  socket.emit('history', slim.slice(0, cut));
+  for (const m of messages.slice(cut)) socket.emit('message', m); // complete: "kept" only exists in the history
+}
+
 io.on('connection', (socket) => {
   const { code, role } = socket.data;
   const room = rooms.get(code);
@@ -276,12 +295,7 @@ io.on('connection', (socket) => {
   }
   socket.join(code);
   markDelivered(code, role);
-  const have = new Set(socket.data.have);
-  socket.emit('history', room.messages.filter((m) => m.expiresAt > Date.now()).map((m) => {
-    if (!m.data || !have.has(m.id)) return m;
-    const { data, meta, ...rest } = m;
-    return { ...rest, kept: true };
-  }));
+  sendHistory(socket, room.messages.filter((m) => m.expiresAt > Date.now()), new Set(socket.data.have));
   presence(code);
 
   // "Are you still there?" - the app asks after coming back to the screen, to spot a dead connection quickly.

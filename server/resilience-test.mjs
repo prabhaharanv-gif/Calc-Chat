@@ -84,6 +84,35 @@ try {
   console.log('ok  reconnect only transfers media the app does not have');
   await alive();
 
+  // 6. a chat with many messages must still open. The socket library refuses a packet with more than 10 binary parts,
+  // which left such a chat reconnecting for ever ("Connecting...") after a refresh or lock.
+  await post('/api/host', { code: 'MANY2222', secret: OWN });
+  const writer = open({ code: 'MANY2222', secret: OWN });
+  await wait(300);
+  const put = (m) => new Promise((r) => writer.emit('message', m, r));
+  for (let i = 0; i < 25; i++) await put({ type: 'text', payload: Buffer.from('t' + i) });
+  await put({ type: 'image', data: Buffer.from('img'), meta: Buffer.from('m') });
+  await put({ type: 'text', payload: Buffer.from('last') });
+  const reopen = async (extra = {}) => {
+    const s = open({ code: 'MANY2222', secret: OWN, ...extra });
+    s.got = []; s.drops = [];
+    s.on('history', (h) => { s.got = [...h]; });
+    s.on('message', (m) => s.got.push(m));
+    s.on('disconnect', (why) => s.drops.push(why));
+    await wait(900);
+    return s;
+  };
+  const reader = await reopen();
+  assert.deepEqual(reader.drops, [], 'the connection stays up');
+  assert.equal(reader.got.length, 27, 'every message arrives');
+  assert.deepEqual(reader.got.map((m) => (m.type === 'text' ? m.payload.toString() : m.type)),
+    [...Array.from({ length: 25 }, (_, i) => 't' + i), 'image', 'last'], 'in the original order');
+  const holder = await reopen({ have: [reader.got[25].id] });
+  assert.deepEqual(holder.drops, []);
+  assert.equal(holder.got.length, 27);
+  assert.ok(holder.got[25].kept || holder.got[25].data, 'held media is either marked as held or sent complete');
+  console.log('ok  a chat with many messages reopens completely');
+
   console.log('\nRESILIENCE TESTS PASSED');
 } catch (e) {
   console.error('RESILIENCE TEST FAILED:', e.message);
