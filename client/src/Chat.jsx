@@ -15,6 +15,7 @@ import EmojiPicker from './EmojiPicker.jsx';
 import ImageViewer from './ImageViewer.jsx';
 
 const MAX_FILE = 25 * 1024 * 1024;
+const formatCallTime = (seconds) => `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;
 const REACTIONS = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
 const LABELS = { image: 'Photo', video: 'Video', audio: 'Voice message', file: 'File' };
 const QICON = { image: 'image', video: 'video', audio: 'mic', file: 'file' };
@@ -76,6 +77,7 @@ export default function Chat({ role, code, secret, name, hidden = false, onBack,
   const [zoom, setZoom] = useState(null); // photo shown full screen (in-memory URL)
   const [pickedMedia, setPickedMedia] = useState(null); // selected locally; sent only after the user taps Send
   const [call, setCall] = useState({ state: 'idle' });
+  const [callElapsed, setCallElapsed] = useState(0);
   const [localStream, setLocalStream] = useState(null);
   const [remoteStream, setRemoteStream] = useState(null);
   const [callMuted, setCallMuted] = useState(false);
@@ -92,6 +94,13 @@ export default function Chat({ role, code, secret, name, hidden = false, onBack,
   const localVideoRef = useRef(null);
   const remoteVideoRef = useRef(null);
   const setCallState = (next) => { callRef.current = next; setCall(next); };
+  useEffect(() => {
+    if (call.state !== 'active') { setCallElapsed(0); return; }
+    const startedAt = Date.now();
+    setCallElapsed(0);
+    const interval = setInterval(() => setCallElapsed(Math.floor((Date.now() - startedAt) / 1000)), 1000);
+    return () => clearInterval(interval);
+  }, [call.state]);
   const finishCall = (notify = false) => {
     clearTimeout(callTimer.current);
     callTimer.current = null;
@@ -124,7 +133,9 @@ export default function Chat({ role, code, secret, name, hidden = false, onBack,
   const joinAgora = async (video) => {
     const { default: AgoraRTC } = await import('agora-rtc-sdk-ng');
     const auth = await getAgoraToken();
-    const audioTrack = await AgoraRTC.createMicrophoneAudioTrack();
+    const audioTrack = await AgoraRTC.createMicrophoneAudioTrack({
+      encoderConfig: 'speech_standard', AEC: true, AGC: true, ANS: true,
+    });
     let videoTrack = null;
     try {
       if (video) videoTrack = await AgoraRTC.createCameraVideoTrack();
@@ -880,7 +891,7 @@ export default function Chat({ role, code, secret, name, hidden = false, onBack,
 
       {call.state !== 'idle' && (
         <div className="call-screen" role="dialog" aria-modal="true" aria-label={`${call.video ? 'Video' : 'Voice'} call with ${peerName}`}>
-          <div className="call-title"><b>{peerName}</b><span>{call.state === 'incoming' ? `Incoming ${call.video ? 'video' : 'voice'} call` : call.state === 'outgoing' ? 'Calling...' : call.state === 'active' ? 'Connected' : 'Connecting...'}</span></div>
+          <div className="call-title"><b>{peerName}</b><span>{call.state === 'incoming' ? `Incoming ${call.video ? 'video' : 'voice'} call` : call.state === 'outgoing' ? 'Calling...' : call.state === 'active' ? `Connected · ${formatCallTime(callElapsed)}` : 'Connecting...'}</span></div>
           <div className={`call-stage ${call.video ? 'has-video' : ''}`}>
             {call.video && <div ref={remoteVideoRef} className="call-remote-video" />}
             {!call.video && <div className="call-avatar">{peerName.slice(0, 1).toUpperCase()}</div>}
