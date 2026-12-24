@@ -11,7 +11,7 @@ export const MAX_FAILS = 3;
 export const QUEUE_KEY = 'cc_wipe_queue_v1';
 const PROFILE_KEY = 'cc_profile_v2';
 // Everything in the profile that belongs to chats: codes, secrets, friend, chat names, online switches, keys, trust, unread.
-export const CHAT_KEYS = ['ownCode', 'ownSecret', 'joined', 'chatNames', 'hide', 'e2e', 'trust', 'seen', 'pendingWipe', 'pendingJoin'];
+export const CHAT_KEYS = ['ownCode', 'ownSecret', 'ownedChats', 'joined', 'joinedChats', 'chatNames', 'hide', 'e2e', 'trust', 'seen', 'pendingWipe', 'pendingJoin'];
 
 export const autoWipeOn = (profile = load()) => profile.autoWipe !== false;
 
@@ -98,6 +98,8 @@ function shred(profile) {
   if (!e) return;
   const bad = { ...profile, e2e: { priv: { k: junk(JSON.stringify(e.priv || e.sealed || '')) }, pub: { k: junk(JSON.stringify(e.pub)) }, ...(e.sealed ? { sealed: junk(e.sealed) } : {}) },
     ownSecret: junk(profile.ownSecret), joined: profile.joined ? { code: junk(profile.joined.code), secret: junk(profile.joined.secret) } : null,
+    ownedChats: (profile.ownedChats || []).map((x) => ({ code: junk(x.code), secret: junk(x.secret) })),
+    joinedChats: (profile.joinedChats || []).map((x) => ({ code: junk(x.code), secret: junk(x.secret) })),
     passHash: junk(profile.passHash), salt: junk(profile.salt) };
   try { localStorage.setItem(PROFILE_KEY, JSON.stringify(bad)); } catch { /* ignore */ }
 }
@@ -130,9 +132,9 @@ export function silentWipe({ post, nativeWipe, resetIdentity, serverWaitMs = 250
   if (wiping) return wiping;
   wiping = (async () => {
     const p = load();
-    const targets = [];
-    if (p.ownCode && p.ownSecret) targets.push({ code: p.ownCode, secret: p.ownSecret });
-    if (p.joined?.code && p.joined?.secret) targets.push(p.joined);
+    const rooms = [...(p.ownedChats || []), ...(p.ownCode && p.ownSecret ? [{ code: p.ownCode, secret: p.ownSecret }] : []),
+      ...(p.joinedChats || []), ...(p.joined ? [p.joined] : [])];
+    const targets = [...new Map(rooms.filter((x) => x.code && x.secret).map((x) => [x.code, x])).values()];
     queueTargets(targets);                       // 1. remember what must be deleted on the server
     await wipeLocal({ nativeWipe, resetIdentity }); // 2. destroy everything on this device
     const waited = flushQueue(post);              // 3. ask the server (confirmed deletions leave the queue)

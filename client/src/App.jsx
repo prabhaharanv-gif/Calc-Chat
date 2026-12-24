@@ -2,16 +2,16 @@ import { useState, useCallback, useEffect, useRef } from 'react';
 import Games from './Games.jsx';
 import Setup from './Setup.jsx';
 import Home from './Home.jsx';
-import { post } from './api.js';
+import { post, wakeServer } from './api.js';
 import { verifyPin } from './pinhash.js';
-import { load, save } from './storage.js';
+import { joinedChats, load, ownedChats, save } from './storage.js';
 import { useScreenGuard } from './useScreenGuard.js';
 import { useInbox } from './useInbox.js';
 import Icon from './Icon.jsx';
 import { OnlineContext } from './OnlineContext.js';
 import { SERVER } from './config.js';
 import { getIdentity, resetIdentity } from './identity.js';
-import { startWatcher, stopWatcher, wipeWatcher } from './watcher.js';
+import { isNative, startWatcher, stopWatcher, wipeWatcher } from './watcher.js';
 import { serial, beginAttempt, finishAttempt, silentWipe, flushQueue, readQueue } from './autowipe.js';
 
 const WAIT_WINDOW = 30 * 60 * 1000;
@@ -19,10 +19,15 @@ const WAIT_WINDOW = 30 * 60 * 1000;
 export default function App() {
   const [profile, setProfile] = useState(load);
   const [unlocked, setUnlocked] = useState(false);
-  const [pings, setPings] = useState({ owner: 0, guest: 0 }); // time of the newest message from the friend, per chat
+  const [pings, setPings] = useState({}); // time of the newest message from the friend, per chat
+  const owners = ownedChats(profile);
+  const guests = joinedChats(profile);
+  const ownerKey = owners.map((x) => `${x.code}:${x.secret}`).join('|');
+  const guestKey = guests.map((x) => `${x.code}:${x.secret}`).join('|');
   useScreenGuard();
   const unlockedRef = useRef(false);
   const activeRoom = useRef(null); // which chat is open right now ('owner' | 'guest' | null)
+  const talkAudio = useRef(null);
   useEffect(() => { unlockedRef.current = unlocked; }, [unlocked]);
 
   const update = useCallback((patch) => setProfile(save(patch)), []);
@@ -44,8 +49,20 @@ export default function App() {
   const [chatOpen, setChatOpen] = useState(false); // the chat box itself is on screen (no Online button there)
   const onFriend = useCallback((role, on) => setFriendOn((f) => (f[role] === on ? f : { ...f, [role]: on })), []);
   // The owner deleted the chat we had joined: forget it, so a new code can be entered.
-  const onClosed = useCallback((code) => { if (load().joined?.code === code) update({ joined: null }); }, [update]);
-  useInbox(profile, !!profile.passHash, onPing, onFriend, onClosed);
+  const onClosed = useCallback((code) => {
+    const p = load();
+    const rooms = joinedChats(p).filter((x) => x.code !== code);
+    if (rooms.length !== joinedChats(p).length) update({ joinedChats: rooms, joined: null });
+  }, [update]);
+  const onTalk = useCallback(() => {
+    if (isNative || load().notify === false) return; // Android's background service owns playback there.
+    try {
+      if (!talkAudio.current) talkAudio.current = new Audio(`${import.meta.env.BASE_URL}kucoo_sound.m4a`);
+      talkAudio.current.currentTime = 0;
+      talkAudio.current.play().catch(() => {}); // browser policy may require a previous tap in this tab
+    } catch { /* audio is optional if this browser cannot play it */ }
+  }, []);
+  useInbox(profile, !!profile.passHash, onPing, onFriend, onClosed, onTalk);
 
   // Android: keep the background watcher running so a generic game notification can appear while the app is closed.
   const notifyOn = profile.notify !== false;
@@ -56,19 +73,17 @@ export default function App() {
       const id = await getIdentity();
       if (dead) return;
       const rooms = [];
-      if (profile.ownCode) rooms.push({ role: 'owner', code: profile.ownCode, secret: profile.ownSecret, pub: id?.pubJson });
-      if (profile.joined) rooms.push({ role: 'guest', code: profile.joined.code, secret: profile.joined.secret, pub: id?.pubJson });
+      for (const room of ownedChats(profile)) rooms.push({ role: 'owner', code: room.code, secret: room.secret, pub: id?.pubJson });
+      for (const room of joinedChats(profile)) rooms.push({ role: 'guest', code: room.code, secret: room.secret, pub: id?.pubJson });
       if (rooms.length) startWatcher({ server: SERVER, rooms });
       else stopWatcher(); // no chat yet: nothing to listen for
     })();
     return () => { dead = true; };
-  }, [profile.passHash, notifyOn, profile.ownCode, profile.ownSecret, profile.joined?.code, profile.joined?.secret]);
-  const online = (!!profile.ownCode && friendOn.owner) || (!!profile.joined && friendOn.guest);
+  }, [profile.passHash, notifyOn, ownerKey, guestKey]);
+  const online = owners.some((room) => friendOn[`owner:${room.code}`])
+    || guests.some((room) => friendOn[`guest:${room.code}`]);
   useEffect(() => { if (!unlocked) setChatOpen(false); }, [unlocked]);
   // A new code / a different friend starts fresh.
-  useEffect(() => { setPings((p) => ({ ...p, owner: 0 })); }, [profile.ownCode]);
-  useEffect(() => { setPings((p) => ({ ...p, guest: 0 })); }, [profile.joined?.code]);
-
   // The chat screen calls this when it shows the friend's newest message.
   const markSeen = useCallback((role, time) => {
     const seen = load().seen || {};
@@ -76,9 +91,19 @@ export default function App() {
     setProfile(save({ seen: { ...seen, [role]: time } }));
   }, []);
 
-  const waiting = (role) => Date.now() - pings[role] < WAIT_WINDOW && pings[role] > (profile.seen?.[role] || 0);
-  const signal = profile.notify !== false && ((!!profile.ownCode && waiting('owner')) || (!!profile.joined && waiting('guest')));
+  const waiting = (role, oldRole) => Date.now() - pings[role] < WAIT_WINDOW && pings[role] > (profile.seen?.[role] || (oldRole ? profile.seen?.[oldRole] : 0) || 0);
+  const signal = profile.notify !== false && (owners.some((room, i) => waiting(`owner:${room.code}`, i === 0 ? 'owner' : null))
+    || guests.some((room, i) => waiting(`guest:${room.code}`, i === 0 ? 'guest' : null)));
 
+
+  // Wake a sleeping host as soon as the app opens or comes back to the screen, so the first real request is not slow.
+  useEffect(() => {
+    wakeServer();
+    const wake = () => { if (document.visibilityState !== 'hidden') wakeServer(); };
+    document.addEventListener('visibilitychange', wake);
+    window.addEventListener('online', wake);
+    return () => { document.removeEventListener('visibilitychange', wake); window.removeEventListener('online', wake); };
+  }, []);
 
   // Server deletions that are still waiting for the server's confirmation (after a silent auto-wipe) are retried
   // at start, when the network comes back and every minute. Nothing is shown to the user.

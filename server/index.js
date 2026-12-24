@@ -53,10 +53,23 @@ const cleanName = (n) => (typeof n === 'string' ? n.replace(/[\u0000-\u001f<>]/g
 const cleanPub = (p) => (typeof p === 'string' && p.length > 0 && p.length <= 400 ? p : '');
 
 const newRoom = (ownerHash) => ({
-  ownerHash, guestHash: null, messages: [], touched: Date.now(),
+  ownerHash, guestHash: null, messages: [], messageExpiresAt: 0, touched: Date.now(),
   names: { owner: '', guest: '' }, pubs: { owner: '', guest: '' },
   metas: { owner: null, guest: null }, // end-to-end encrypted profile (display name); the server cannot read it
 });
+
+function clearExpiredMessages(code, room, now = Date.now()) {
+  if (!room.messages.length || !room.messageExpiresAt || room.messageExpiresAt > now) return false;
+  room.messages = [];
+  room.messageExpiresAt = 0;
+  io.to(code).emit('cleared');
+  return true;
+}
+
+function relayTalk(socket, code, role) {
+  if (tooMany(socket, 'ev', EVENT_RATE)) return;
+  io.to(code).to(`${code}:inbox`).emit('talk', { from: role, time: Date.now() });
+}
 
 const app = express();
 app.disable('x-powered-by');
@@ -95,10 +108,16 @@ const limited = (req, max, globalMax = max * 20) =>
   bumped(clientIp(req) + req.path, 60000) > max || bumped('*' + req.path, 60000) > globalMax;
 
 const server = http.createServer(app);
+// Node closes an idle connection after 5 s by default, shorter than the hosting proxy's own idle limit. The proxy then
+// sends a request down a connection that is already closed and the app sees "cannot reach server" for no reason.
+// Keeping connections open longer than the proxy does removes that.
+server.keepAliveTimeout = 65000;
+server.headersTimeout = 66000;
 const io = new Server(server, {
   cors: { origin: '*' },
   maxHttpBufferSize: MAX_FILE + 1024 * 1024,
   pingTimeout: 60000, // generous: a large photo or video on a slow network delays the ping replies
+  pingInterval: 20000, // a little more often than the default 25 s, so proxies never see a connection as idle
 });
 
 // Keep the media of all rooms under TOTAL_CAP: the oldest media message anywhere is removed first.
@@ -203,6 +222,7 @@ app.post('/api/wipe', (req, res) => {
   if (!room) return res.status(404).json({ error: 'not_found' });
   if (!roleOf(room, secret)) return res.status(403).json({ error: 'forbidden' });
   room.messages = [];
+  room.messageExpiresAt = 0;
   io.to(code).emit('cleared');
   res.json({ ok: true });
 });
@@ -228,6 +248,7 @@ app.post('/api/close', async (req, res) => {
     room.pubs.guest = '';
     room.metas.guest = null;
     room.messages = [];
+    room.messageExpiresAt = 0;
     io.to(code).emit('cleared');
     for (const s of await io.in(code).fetchSockets()) if (s.data.role === 'guest') s.disconnect(true);
     for (const s of await io.in(`${code}:inbox`).fetchSockets()) if (s.data.role === 'guest') s.disconnect(true);
@@ -291,6 +312,7 @@ io.on('connection', (socket) => {
     if (last) socket.emit('ping', { from: last.from, name: room.names[last.from], time: last.time, replay: true });
     presenceState(code).then((s) => { if (s) socket.emit('presence', { owner: s.owner, guest: s.guest }); });
     markDelivered(code, role);
+    socket.on('talk', () => relayTalk(socket, code, role));
     return;
   }
   socket.join(code);
@@ -300,6 +322,7 @@ io.on('connection', (socket) => {
 
   // "Are you still there?" - the app asks after coming back to the screen, to spot a dead connection quickly.
   socket.on('hb', (ack) => { if (!tooMany(socket, 'ev', EVENT_RATE) && typeof ack === 'function') ack(); });
+  socket.on('talk', () => relayTalk(socket, code, role));
 
   socket.on('message', (m, reply) => {
     const ack = typeof reply === 'function' ? reply : undefined; // anything else must not be called
@@ -308,7 +331,8 @@ io.on('connection', (socket) => {
     if (tooMany(socket, 'msg', MSG_RATE) || tooMany(socket, 'ev', EVENT_RATE)) return ack?.({ ok: false, error: 'rate' });
     if (!MSG_TYPES.includes(m.type)) return ack?.({ ok: false });
     const now = Date.now();
-    const msg = { id: crypto.randomUUID(), from: role, type: m.type, time: now, expiresAt: now + MSG_TTL, reactions: {}, delivered: false, read: false };
+    clearExpiredMessages(code, r, now);
+    const msg = { id: crypto.randomUUID(), from: role, type: m.type, time: now, reactions: {}, delivered: false, read: false };
     if (m.type === 'text') {
       const payload = toBuf(m.payload);
       if (!payload || !payload.length || payload.length > MAX_TEXT) return ack?.({ ok: false, error: 'size' });
@@ -320,6 +344,8 @@ io.on('connection', (socket) => {
       msg.data = data;
       if (meta && meta.length <= MAX_META) msg.meta = meta;
     }
+    if (!r.messages.length) r.messageExpiresAt = now + MSG_TTL;
+    msg.expiresAt = r.messageExpiresAt;
     if (typeof m.replyTo === 'string' && r.messages.some((x) => x.id === m.replyTo)) msg.replyTo = m.replyTo;
     r.messages.push(msg);
     r.touched = now;
@@ -400,6 +426,7 @@ io.on('connection', (socket) => {
     const msg = findMsg(p?.id);
     if (!r || !msg || msg.from !== role) return;
     r.messages = r.messages.filter((x) => x.id !== msg.id);
+    if (!r.messages.length) r.messageExpiresAt = 0;
     io.to(code).emit('deleted', { id: msg.id });
   });
 
@@ -408,6 +435,7 @@ io.on('connection', (socket) => {
     const r = rooms.get(code);
     if (!r) return;
     r.messages = [];
+    r.messageExpiresAt = 0;
     io.to(code).emit('cleared');
   });
 
@@ -418,7 +446,7 @@ io.on('connection', (socket) => {
 setInterval(() => {
   const now = Date.now();
   for (const [code, room] of rooms) {
-    room.messages = room.messages.filter((m) => m.expiresAt > now);
+    clearExpiredMessages(code, room, now);
     // somebody in the chat, or only watching it (app locked / closed with the background watcher): keep the room
     const watched = io.sockets.adapter.rooms.get(code)?.size || io.sockets.adapter.rooms.get(`${code}:inbox`)?.size;
     if (watched) room.touched = now;
@@ -466,4 +494,8 @@ function shutdown(signal) {
   setTimeout(() => process.exit(0), 8000).unref();
 }
 process.on('SIGTERM', () => shutdown('SIGTERM'));
+// One bad packet must not take the whole server down: a restart forgets every chat (they live in RAM) and every
+// phone shows "cannot reach server" until it has re-joined.
+process.on('uncaughtException', (e) => console.error('uncaughtException', e));
+process.on('unhandledRejection', (e) => console.error('unhandledRejection', e));
 process.on('SIGINT', () => shutdown('SIGINT'));

@@ -1,13 +1,13 @@
 import { post } from './api.js';
-import { load } from './storage.js';
+import { joinedChats, load, ownedChats } from './storage.js';
 
 // After a server restart the room (and the guest's place in it) is gone. The guest re-joins with the same code + secret.
 // -> 'ok' joined again | 'wait' the owner has not re-opened the room yet (or no network): try again later
 //    | 'full' somebody else took the place meanwhile | 'fail'
 export async function rejoinGuest({ code, secret, pub }) {
   // Never re-join a chat this device has left or wiped meanwhile.
-  const now = load().joined;
-  if (now?.code !== code || now?.secret !== secret) return 'fail';
+  const now = joinedChats().find((x) => x.code === code && x.secret === secret);
+  if (!now) return 'fail';
   try {
     const r = await post('/api/join', { code, secret, pub });
     if (r.ok) return 'ok';
@@ -21,6 +21,6 @@ export async function rejoinGuest({ code, secret, pub }) {
 // or wiped chat is never brought back. -> true when the server accepted it.
 export async function rehostOwner({ code, secret, pub }) {
   const p = load();
-  if (p.ownCode !== code || p.ownSecret !== secret) return false;
+  if (!ownedChats(p).some((x) => x.code === code && x.secret === secret)) return false;
   try { return (await post('/api/host', { code, secret, pub })).ok; } catch { return false; }
 }

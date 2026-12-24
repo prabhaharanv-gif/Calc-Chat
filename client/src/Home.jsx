@@ -2,10 +2,11 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import Chat from './Chat.jsx';
 import Icon from './Icon.jsx';
 import JoinCard from './JoinCard.jsx';
+import ChangeCode from './ChangeCode.jsx';
 import { post } from './api.js';
 import { queueTargets, flushQueue } from './autowipe.js';
 import { useBack } from './back.js';
-import { newChat, randomSecret, load } from './storage.js';
+import { joinedChats, newChat, ownedChats, randomSecret, load } from './storage.js';
 import { getIdentity } from './identity.js';
 import { isNative, getSecure, setSecure } from './watcher.js';
 
@@ -45,11 +46,18 @@ export default function Home({ profile, update, onLock, theme, onTheme, activeRo
   const [busy, setBusy] = useState(false);
   const [editing, setEditing] = useState(!profile.name); // ask for a name if none is set yet
   const [nameDraft, setNameDraft] = useState(profile.name || '');
+  const guests = joinedChats(profile);
+  const owners = ownedChats(profile);
+  const currentOwn = owners[owners.length - 1];
+  const ownerKey = owners.map((x) => `${x.code}:${x.secret}`).join('|');
   const timer = useRef(null);
-  const [renaming, setRenaming] = useState(null); // 'owner' | 'guest' while a chat name is being edited
+  const [renaming, setRenaming] = useState(null); // chat key while a chat name is being edited
   const [renameDraft, setRenameDraft] = useState('');
-  const chatName = (role) => profile.chatNames?.[role] || (role === 'owner' ? 'My chat' : "Friend's chat");
-  const startRename = (role) => { setRenameDraft(chatName(role)); setRenaming(role); };
+  const chatName = (key) => profile.chatNames?.[key]
+    || (key === `owner:${owners[0]?.code}` ? profile.chatNames?.owner : '')
+    || (key === `guest:${guests[0]?.code}` ? profile.chatNames?.guest : '')
+    || (key.startsWith('owner:') ? 'My chat' : "Friend's chat");
+  const startRename = (key) => { setRenameDraft(chatName(key)); setRenaming(key); };
   const saveRename = (e) => {
     e.preventDefault();
     const n = renameDraft.trim().slice(0, 24);
@@ -58,6 +66,7 @@ export default function Home({ profile, update, onLock, theme, onTheme, activeRo
   };
   const [ask, setAsk] = useState(null); // in-app confirm dialog (native confirm() is blocked in some app webviews)
   const [showCode, setShowCode] = useState(false); // window with my chat code, opened by "Create a chat"
+  const [changeCode, setChangeCode] = useState(false); // Settings > Change passcode window
 
   const flash = useCallback((text, err = false) => {
     clearTimeout(timer.current);
@@ -99,27 +108,58 @@ export default function Home({ profile, update, onLock, theme, onTheme, activeRo
   const toggleSignal = () => update({ notify: !signalOn });
 
   // The joined chat vanished (the owner deleted it): do not keep pointing at it.
-  useEffect(() => { if (view === 'guest' && !profile.joined) setView(null); }, [view, profile.joined]);
+  useEffect(() => {
+    if (typeof view === 'string' && view.startsWith('guest:') && !guests.some((x) => `guest:${x.code}` === view)) setView(null);
+  }, [view, guests]);
 
   useBack(() => {
     if (view) return false; // the open chat handles it
-    if (ask) setAsk(null);
+    if (changeCode) setChangeCode(false);
+    else if (ask) setAsk(null);
     else if (showCode) setShowCode(false);
     else if (tab !== 'chat') setTab('chat');
     else return false;
     return true;
   });
 
-  const host = useCallback(async () => {
-    if (!profile.ownCode) return; // no chat created yet
-    try {
-      const id = await getIdentity();
-      const r = await post('/api/host', { code: profile.ownCode, secret: profile.ownSecret, pub: id?.pubJson });
-      if (!r.ok) flash('Server problem. Try again.', true);
-    } catch { flash('Cannot reach server.', true); }
-  }, [profile.ownCode, profile.ownSecret, profile.name, flash]);
-
-  useEffect(() => { host(); }, [host]);
+  // Registers my chat on the server (and again after every server restart). A slow or sleeping server is nothing the
+  // person has to see: it is retried quietly with growing pauses, and only a lasting failure shows a message.
+  useEffect(() => {
+    if (!owners.length) return undefined; // no chat created yet
+    let dead = false;
+    let running = false;
+    let timer = null;
+    let fails = 0;
+    const run = async () => {
+      if (dead || running) return;
+      running = true;
+      clearTimeout(timer);
+      try {
+        const id = await getIdentity();
+        for (const room of owners) {
+          const r = await post('/api/host', { code: room.code, secret: room.secret, pub: id?.pubJson });
+          if (dead) return;
+          if (!r.ok && r.status !== 400 && r.status !== 403) throw new Error(String(r.status));
+        }
+        fails = 0;
+      } catch {
+        if (dead) return;
+        fails += 1;
+        if (fails === 3) flash('Server is not responding. Still trying...', true);
+        timer = setTimeout(run, Math.min(60000, 3000 * 2 ** (fails - 1)));
+      } finally { running = false; }
+    };
+    const again = () => { if (fails > 0 && document.visibilityState !== 'hidden') { fails = 0; run(); } };
+    run();
+    window.addEventListener('online', again);
+    document.addEventListener('visibilitychange', again);
+    return () => {
+      dead = true;
+      clearTimeout(timer);
+      window.removeEventListener('online', again);
+      document.removeEventListener('visibilitychange', again);
+    };
+  }, [ownerKey, flash]);
 
   const saveName = (e) => {
     e.preventDefault();
@@ -131,34 +171,53 @@ export default function Home({ profile, update, onLock, theme, onTheme, activeRo
   };
 
   const copy = async () => {
+    if (!currentOwn) return;
     try {
-      await navigator.clipboard.writeText(profile.ownCode);
+      await navigator.clipboard.writeText(currentOwn.code);
       setShowCode(false); // copied: the code window has done its job
       flash('Code copied');
     } catch { flash('Copy blocked by the browser', true); } // stays open, so the code can still be read
   };
-  const share = () => navigator.share?.({ text: `Join my private chat. Code: ${profile.ownCode}` }).catch(() => {});
+  const share = () => currentOwn && navigator.share?.({ text: `Join my private chat. Code: ${currentOwn.code}` }).catch(() => {});
 
-  // The first tap creates the chat and shows its code; later taps show the same code again.
+  const addOwned = (room) => update({ ownedChats: [...owners, room], ownCode: room.code, ownSecret: room.secret });
+  const addNewOwned = () => {
+    const room = newChat();
+    addOwned({ code: room.ownCode, secret: room.ownSecret });
+  };
+
+  // Show the newest code, creating the first one if needed.
   const [fresh, setFresh] = useState(false); // this window shows a chat that was only just created
   const create = () => {
-    setFresh(!profile.ownCode);
-    if (!profile.ownCode) update(newChat());
+    if (!currentOwn) { addNewOwned(); setFresh(true); }
+    else setFresh(false);
     setShowCode(true);
   };
-  // A new chat appears in the list only once its code window has been closed.
-  const listOwn = !!profile.ownCode && !(showCode && fresh);
-
-  const newCode = () => setAsk({ text: 'Get a new code? The old code and its messages will be deleted.', yes: 'New code', run: () => dropOwn(newChat(), 'New code created') });
-  const deleteOwn = () => setAsk({ text: 'Delete this chat? Its code and messages will be deleted.', yes: 'Delete', run: () => dropOwn({ ownCode: undefined, ownSecret: undefined }, 'Chat deleted') });
-  const dropOwn = async (next, message) => {
-    const old = { code: profile.ownCode, secret: profile.ownSecret };
-    update(next); // first, so nothing here re-opens the old chat
-    flash(message);
-    let done = false;
-    try { done = (await post('/api/close', old)).ok; } catch { /* offline */ }
-    if (!done) { queueTargets([old]); flushQueue(post); }
+  const newCode = () => setAsk({ text: 'Create another chat code? Your existing codes will stay active.', yes: 'Create code', run: () => {
+    addNewOwned();
+    setFresh(true);
+    setShowCode(true);
+    flash('New code created');
+  } });
+  const deleteOwn = (code) => {
+    const left = owners.find((x) => x.code === code);
+    if (!left) return;
+    setAsk({ text: 'Delete this chat? Its messages will be deleted.', yes: 'Delete', run: async () => {
+      const next = owners.filter((x) => x.code !== code);
+      const latest = next[next.length - 1];
+      update({ ownedChats: next, ownCode: latest?.code, ownSecret: latest?.secret });
+      if (currentOwn?.code === code) setShowCode(false);
+      flash('Chat deleted');
+      let done = false;
+      try { done = (await post('/api/close', left)).ok; } catch { /* offline */ }
+      if (!done) { queueTargets([left]); flushQueue(post); }
+    } });
   };
+  const chatRows = [
+    ...owners.filter((room) => !(showCode && fresh && room.code === currentOwn?.code))
+      .map((room) => ({ key: `owner:${room.code}`, role: 'owner', code: room.code, act: () => deleteOwn(room.code), label: 'Delete' })),
+    ...guests.map((room) => ({ key: `guest:${room.code}`, role: 'guest', code: room.code, act: () => leave(room.code), label: 'Leave' })),
+  ];
 
   const join = async (e) => {
     e.preventDefault();
@@ -174,31 +233,41 @@ export default function Home({ profile, update, onLock, theme, onTheme, activeRo
       const id = await getIdentity();
       const r = await post('/api/join', { code, secret, pub: id?.pubJson });
       if (r.ok) {
-        update({ joined: { code, secret }, pendingJoin: null });
+        update({ joinedChats: [...guests.filter((x) => x.code !== code), { code, secret }], joined: null, pendingJoin: null });
         setJoinInput('');
-        setView('guest');
+        setView(`guest:${code}`);
       } else flash(JOIN_ERRORS[r.error] || 'Could not join.', true);
-    } catch { flash('Cannot reach server.', true); }
+    } catch { flash('Cannot reach server. Check your internet and try again.', true); }
     setBusy(false);
   };
 
-  const leave = () => setAsk({ text: 'Leave this chat? Its messages will be deleted.', yes: 'Leave', run: doLeave });
-  const doLeave = async () => {
-    const left = profile.joined;
-    update({ joined: null }); // first, so nothing here joins it again
+  const leave = (code) => {
+    const left = guests.find((x) => x.code === code);
+    if (!left) return;
+    setAsk({ text: 'Leave this chat? Its messages will be deleted.', yes: 'Leave', run: () => doLeave(left) });
+  };
+  const doLeave = async (left) => {
+    update({ joinedChats: guests.filter((x) => x.code !== left.code), joined: null }); // remove only this chat
     let done = false;
     try { done = (await post('/api/close', left)).ok; } catch { /* offline */ }
     // Not confirmed: keep trying later, otherwise our place stays taken and nobody can join with that code again.
     if (!done) { queueTargets([left]); flushQueue(post); }
   };
 
-  if (view === 'owner' && profile.ownCode) {
-    return <Chat role="owner" code={profile.ownCode} secret={profile.ownSecret} name={profile.name} hidden={!!profile.hide?.owner}
-      onBack={() => setView(null)} onLock={onLock} theme={theme} onTheme={onTheme} onSeen={onSeen} />;
+  const activeOwner = owners.find((x) => `owner:${x.code}` === view);
+  if (activeOwner) {
+    const key = `owner:${activeOwner.code}`;
+    const oldHidden = key === `owner:${owners[0]?.code}` ? profile.hide?.owner : false;
+    return <Chat key={key} role="owner" code={activeOwner.code} secret={activeOwner.secret} name={profile.name}
+      hidden={!!(profile.hide?.[key] ?? oldHidden)} onBack={() => setView(null)} onLock={onLock} theme={theme} onTheme={onTheme}
+      onSeen={(role, time) => onSeen?.(key, time)} />;
   }
-  if (view === 'guest' && profile.joined) {
-    return <Chat role="guest" code={profile.joined.code} secret={profile.joined.secret}
-      name={profile.name} hidden={!!profile.hide?.guest} onBack={() => setView(null)} onLock={onLock} theme={theme} onTheme={onTheme} onSeen={onSeen} onClosed={onClosed} />;
+  const activeGuest = guests.find((x) => `guest:${x.code}` === view);
+  if (activeGuest) {
+    const key = `guest:${activeGuest.code}`;
+    return <Chat key={key} role="guest" code={activeGuest.code} secret={activeGuest.secret}
+      name={profile.name} hidden={!!profile.hide?.[key]} onBack={() => setView(null)} onLock={onLock} theme={theme} onTheme={onTheme}
+      onSeen={(role, time) => onSeen?.(key, time)} onClosed={onClosed} />;
   }
 
   return (
@@ -235,44 +304,46 @@ export default function Home({ profile, update, onLock, theme, onTheme, activeRo
                 <button className="hm-opt main" onClick={create}>
                   <span className="hm-opt-i"><Icon name="plus" size={24} /></span>
                   <b>Create a chat</b>
-                  <small>{profile.ownCode ? 'Show your code' : 'Get a new code to share'}</small>
+                  <small>{currentOwn ? 'Show your code' : 'Get a new code to share'}</small>
                 </button>
                 <button className="hm-opt" onClick={() => setTab('join')}>
                   <span className="hm-opt-i"><Icon name="user" size={24} /></span>
                   <b>Join a chat</b>
-                  <small>{profile.joined ? 'Already joined' : "Enter a friend's code"}</small>
+                  <small>{guests.length ? 'Join another chat' : "Enter a friend's code"}</small>
                 </button>
               </div>
 
-              {(listOwn || profile.joined) && <div className="hm-sec">YOUR CHATS</div>}
-              {[...(listOwn ? [['owner', deleteOwn, 'Delete']] : []), ...(profile.joined ? [['guest', leave, 'Leave']] : [])].map(([role, act, label]) => {
-                const visible = !profile.hide?.[role];
+              {chatRows.length > 0 && <div className="hm-sec">YOUR CHATS</div>}
+              {chatRows.map(({ key, role, code, act, label }) => {
+                const hide = profile.hide?.[key] ?? (key === `guest:${guests[0]?.code}` ? profile.hide?.guest
+                  : key === `owner:${owners[0]?.code}` ? profile.hide?.owner : false);
+                const visible = !hide;
                 return (
-                  <article className="hm-chat" key={role}>
-                    {renaming === role ? (
+                  <article className="hm-chat" key={key}>
+                    {renaming === key ? (
                       <form className="hm-chat-main hm-rename" onSubmit={saveRename}>
                         <input autoFocus value={renameDraft} maxLength={24} placeholder="Chat name"
                           onChange={(e) => setRenameDraft(e.target.value)} onBlur={saveRename} />
                         <button className="hm-save">Save</button>
                       </form>
                     ) : (
-                      <button className="hm-chat-main" onClick={() => setView(role)}>
-                        <span className={`hm-av ${visible ? 'on' : ''}`}>{(chatName(role)[0] || '?').toUpperCase()}</span>
+                      <button className="hm-chat-main" onClick={() => setView(key)}>
+                        <span className={`hm-av ${visible ? 'on' : ''}`}>{(chatName(key)[0] || '?').toUpperCase()}</span>
                         <span className="grow">
-                          <b>{chatName(role)}</b>
-                          <small>{role === 'owner' ? profile.ownCode : profile.joined?.code}</small>
+                          <b>{chatName(key)}</b>
+                          <small>{code}</small>
                         </span>
                       </button>
                     )}
                     <div className="hm-chat-ctl">
                       <button className={`hm-tog ${visible ? 'on' : ''}`} role="switch" aria-checked={visible}
                         aria-label="Show me online in this chat"
-                        onClick={() => update({ hide: { ...(profile.hide || {}), [role]: visible } })}>
+                        onClick={() => update({ hide: { ...(profile.hide || {}), [key]: visible } })}>
                         <span className="hm-knob" />
                         <em>{visible ? 'Online' : 'Offline'}</em>
                       </button>
                       <div className="row">
-                        <button className="hm-sb" onClick={() => startRename(role)} aria-label="Rename chat"><Icon name="edit" size={15} /></button>
+                        <button className="hm-sb" onClick={() => startRename(key)} aria-label="Rename chat"><Icon name="edit" size={15} /></button>
                         <button className="hm-sb bad" onClick={act} aria-label={`${label} chat`}><Icon name="trash" size={15} /></button>
                       </div>
                     </div>
@@ -284,8 +355,7 @@ export default function Home({ profile, update, onLock, theme, onTheme, activeRo
           )}
 
           {tab === 'join' && (
-            <JoinCard joined={profile.joined} value={joinInput} onChange={setJoinInput} onSubmit={join} busy={busy}
-              onOpen={() => setView('guest')} onLeave={leave} />
+            <JoinCard value={joinInput} onChange={setJoinInput} onSubmit={join} busy={busy} />
           )}
 
           {tab === 'settings' && (
@@ -319,6 +389,13 @@ export default function Home({ profile, update, onLock, theme, onTheme, activeRo
                   </span>
                   <button className={`hm-switch ${pinOn ? 'on' : ''}`} onClick={togglePin}
                     role="switch" aria-checked={pinOn} aria-label="Passcode lock" />
+                </div>
+                <div className="hm-row">
+                  <span className="hm-pi"><Icon name="refresh" size={16} /></span>
+                  <span className="hm-v grow">Change passcode
+                    <small>Set a new code. Your current code is needed.</small>
+                  </span>
+                  <button className="hm-save" onClick={() => setChangeCode(true)}>Change</button>
                 </div>
                 {isNative && (
                   <div className="hm-row">
@@ -383,11 +460,11 @@ export default function Home({ profile, update, onLock, theme, onTheme, activeRo
         </div>
       </main>
 
-      {showCode && profile.ownCode && (
+      {showCode && currentOwn && (
         <div className="hm-dlg" onClick={() => setShowCode(false)}>
           <div className="hm-dlgbox hm-codebox" role="dialog" aria-label="Your chat code" onClick={(e) => e.stopPropagation()}>
             <b>Your chat code</b>
-            <button className="hm-codetap" onClick={copy} aria-label="Copy your code"><Tiles code={profile.ownCode} small /></button>
+            <button className="hm-codetap" onClick={copy} aria-label="Copy your code"><Tiles code={currentOwn.code} small /></button>
             <p>Share this code with one friend. They tap &quot;Join a chat&quot; and enter it.</p>
             <div className="hm-codeacts">
               <button onClick={copy}><Icon name="copy" size={16} />Copy</button>
@@ -396,10 +473,14 @@ export default function Home({ profile, update, onLock, theme, onTheme, activeRo
             </div>
             <div className="hm-dlgbtns">
               <button onClick={() => setShowCode(false)}>Done</button>
-              <button onClick={() => { setShowCode(false); setView('owner'); }}>Open chat</button>
+              <button onClick={() => { setShowCode(false); setView(`owner:${currentOwn.code}`); }}>Open chat</button>
             </div>
           </div>
         </div>
+      )}
+      {changeCode && (
+        <ChangeCode profile={profile} onSave={update}
+          onClose={(done) => { setChangeCode(false); if (done) flash('Passcode changed'); }} />
       )}
       {ask && (
         <div className="hm-dlg" onClick={() => setAsk(null)}>

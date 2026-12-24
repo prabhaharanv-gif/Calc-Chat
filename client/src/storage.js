@@ -5,6 +5,10 @@ const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 export function load() {
   try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch { return {}; }
 }
+export const joinedChats = (profile = load()) => Array.isArray(profile.joinedChats)
+  ? profile.joinedChats : profile.joined ? [profile.joined] : [];
+export const ownedChats = (profile = load()) => Array.isArray(profile.ownedChats)
+  ? profile.ownedChats : profile.ownCode && profile.ownSecret ? [{ code: profile.ownCode, secret: profile.ownSecret }] : [];
 export function save(patch) {
   const next = { ...load(), ...patch };
   try { localStorage.setItem(KEY, JSON.stringify(next)); } catch { /* storage blocked */ }

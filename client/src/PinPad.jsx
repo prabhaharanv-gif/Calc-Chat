@@ -55,6 +55,7 @@ export default function PinPad({ passLen, onCode, onClose }) {
   const back = () => { if (!busy) setPin((p) => p.slice(0, -1)); };
   const ok = () => { if (pin.length >= 4) submit(pin); };
 
+
   useEffect(() => {
     const onKey = (e) => {
       if (/^\d$/.test(e.key)) add(e.key);
@@ -74,19 +75,19 @@ export default function PinPad({ passLen, onCode, onClose }) {
   return (
     <div className="pinwrap" onClick={() => !busy && onClose()}>
       <div className={`pinpad ${shake ? 'shake' : ''} ${granted ? 'ok' : ''}`} onClick={(e) => e.stopPropagation()}>
-        <div className={`pindots ${shake ? 'err' : ''} ${granted ? 'ok' : ''}`}>
-          {Array.from({ length: Math.max(passLen || 4, pin.length) }).map((_, i) => (
-            <span key={i} className={i < pin.length ? 'on' : ''} />
-          ))}
-        </div>
-        <div className="pingrid">
-          {PAD.map((k) => (
-            <button key={k} onClick={() => (k === '⌫' ? back() : k === '✓' ? ok() : add(k))}
-              aria-label={k === '⌫' ? 'Delete' : k === '✓' ? 'Enter' : k}>
-              {k === '⌫' ? <Icon name="backspace" size={24} /> : k === '✓' ? <Icon name="check" size={26} /> : k}
-            </button>
-          ))}
-        </div>
+            <div className={`pindots ${shake ? 'err' : ''} ${granted ? 'ok' : ''}`}>
+              {Array.from({ length: Math.max(passLen || 4, pin.length) }).map((_, i) => (
+                <span key={i} className={i < pin.length ? 'on' : ''} />
+              ))}
+            </div>
+            <div className="pingrid">
+              {PAD.map((k) => (
+                <button key={k} onClick={() => (k === '⌫' ? back() : k === '✓' ? ok() : add(k))}
+                  aria-label={k === '⌫' ? 'Delete' : k === '✓' ? 'Enter' : k}>
+                  {k === '⌫' ? <Icon name="backspace" size={24} /> : k === '✓' ? <Icon name="check" size={26} /> : k}
+                </button>
+              ))}
+            </div>
       </div>
     </div>
   );

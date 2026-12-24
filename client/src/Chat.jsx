@@ -5,12 +5,14 @@ import Icon from './Icon.jsx';
 import { deriveKey, encryptBytes, decryptBytes, encText, decText, safetyNumber } from './e2e.js';
 import { getIdentity } from './identity.js';
 import { load, save } from './storage.js';
+import { wakeServer } from './api.js';
 import { rejoinGuest, rehostOwner } from './rejoin.js';
 import { keepAlive } from './keepalive.js';
 import { useBack } from './back.js';
 import { typingSender } from './typing.js';
 import { createReminder } from './reminder.js';
 import EmojiPicker from './EmojiPicker.jsx';
+import ImageViewer from './ImageViewer.jsx';
 
 const MAX_FILE = 25 * 1024 * 1024;
 const REACTIONS = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
@@ -71,10 +73,14 @@ export default function Chat({ role, code, secret, name, hidden = false, onBack,
   const [menu, setMenu] = useState(null); // message whose action dropdown is open
   const [menuPos, setMenuPos] = useState(null); // bubble rectangle the dropdown hangs from
   const [picker, setPicker] = useState(null); // message being reacted to with any emoji
+  const [zoom, setZoom] = useState(null); // photo shown full screen (in-memory URL)
+  const [pickedMedia, setPickedMedia] = useState(null); // selected locally; sent only after the user taps Send
   const [replyTo, setReplyTo] = useState(null);
   const [editing, setEditing] = useState(null);
   const [flash, setFlash] = useState(null);
   const sock = useRef(null);
+  // A photo that expires or is deleted while open is closed (its temporary URL is gone).
+  useEffect(() => { if (zoom && !msgs.some((m) => m.url === zoom)) setZoom(null); }, [msgs, zoom]);
   const [reminder, setReminder] = useState(''); // "will be cleared in ... min" popup
   const [remind] = useState(createReminder);
   const [peerTyping, setPeerTyping] = useState(false);
@@ -128,7 +134,8 @@ export default function Chat({ role, code, secret, name, hidden = false, onBack,
       sock.current = s;
       alive = keepAlive(s, () => transfer.current.history || transfer.current.uploads > 0);
 
-      s.on('connect', () => { transfer.current.history = true; setStatus('online'); setError(''); sendMeta(); }); // the server forgets our encrypted name when it restarts
+      let errs = 0; // failed connection attempts in a row
+      s.on('connect', () => { errs = 0; transfer.current.history = true; setStatus('online'); setError(''); sendMeta(); }); // the server forgets our encrypted name when it restarts
       s.on('disconnect', () => { transfer.current = { history: false, uploads: 0 }; showTyping(false); setStatus('offline'); });
       s.on('typing', (t) => { if (t?.from !== role) showTyping(t?.on === true); });
       s.on('connect_error', async (e) => {
@@ -141,7 +148,12 @@ export default function Chat({ role, code, secret, name, hidden = false, onBack,
         }
         if (e.message === 'no_room') setError('Chat not available yet. Ask the owner to open the app.');
         else if (e.message === 'forbidden') setError('You no longer have access to this chat.');
-        else setError('Cannot reach server. Retrying...');
+        else {
+          // One or two failed tries are normal (network switch, sleeping host): only a lasting problem is worded as one.
+          errs += 1;
+          if (errs === 3) wakeServer();
+          setError(errs < 3 ? 'Reconnecting...' : 'Cannot reach server. Retrying...');
+        }
         setStatus('offline');
         if (!s.active && e.message !== 'forbidden') alive.retry(e.message === 'rate' ? 20000 : 5000);
       });
@@ -338,8 +350,8 @@ export default function Chat({ role, code, secret, name, hidden = false, onBack,
   const setBox = (next) => { outboxRef.current = next; setOutbox(next); };
   const queueItem = (item) => setBox([...outboxRef.current, { pid: `${Date.now()}-${Math.random()}`, ...item }]);
 
-  // Scroll down only when a new message arrives (not for reactions/edits).
-  useEffect(() => { endRef.current?.scrollIntoView({ behavior: 'smooth' }); }, [msgs.length, outbox.length]);
+  // Jump straight to the latest message; history can arrive as a batch when reopening the chat.
+  useEffect(() => { endRef.current?.scrollIntoView(); }, [msgs.length, outbox.length]);
 
   const transmitText = async (key, t, replyId) => {
     const payload = await encText(key, t);
@@ -377,9 +389,15 @@ export default function Chat({ role, code, secret, name, hidden = false, onBack,
   const sendText = async (e) => {
     e.preventDefault();
     const t = text.trim();
-    if (!t) return;
+    if (!t && !pickedMedia) return;
     typing.stop();
     const key = keyBox.current.key;
+    if (pickedMedia) {
+      const selected = pickedMedia;
+      setPickedMedia(null);
+      await sendBlob(selected.blob, selected.type, selected.extra);
+    }
+    if (!t) { inputRef.current?.focus(); return; }
     if (editing) {
       if (!key) return;
       sock.current?.emit('edit', { id: editing.id, payload: await encText(key, t) });
@@ -406,9 +424,12 @@ export default function Chat({ role, code, secret, name, hidden = false, onBack,
     e.target.value = '';
     if (!f) return;
     if (f.size > MAX_FILE) return alert('Max file size is 25 MB.');
-    const type = f.type.startsWith('image/') ? 'image' : f.type.startsWith('video/') ? 'video'
-      : f.type.startsWith('audio/') ? 'audio' : 'file';
-    await sendBlob(f, type);
+    // Some mobile pickers report GIFs as application/octet-stream or leave the MIME type blank.
+    const gif = /\.gif$/i.test(f.name);
+    const mime = gif ? 'image/gif' : f.type;
+    const type = mime.startsWith('image/') ? 'image' : mime.startsWith('video/') ? 'video'
+      : mime.startsWith('audio/') ? 'audio' : 'file';
+    setPickedMedia({ blob: f, type, extra: gif ? { mime } : {} });
   };
 
   const toggleRecord = async () => {
@@ -438,6 +459,10 @@ export default function Chat({ role, code, secret, name, hidden = false, onBack,
   const clearChat = () => {
     if (confirm('Clear this chat for both people?')) sock.current?.emit('clear');
   };
+  const requestTalk = () => {
+    if (sock.current?.connected) sock.current.emit('talk');
+    else setError('Connecting...');
+  };
 
   // ---- message actions ----
   const react = (id, emoji) => sock.current?.emit('react', { id, emoji });
@@ -464,11 +489,16 @@ export default function Chat({ role, code, secret, name, hidden = false, onBack,
     setTimeout(() => setFlash(null), 1200);
   };
 
-  const onBubbleClick = (e, m) => {
-    if (['AUDIO', 'VIDEO', 'A'].includes(e.target.tagName)) return;
-    const r = e.currentTarget.getBoundingClientRect();
+  const openMenu = (bubble, m) => {
+    const r = bubble.getBoundingClientRect();
     setMenuPos({ top: r.top, bottom: r.bottom, left: r.left, right: r.right });
     setMenu(m);
+  };
+  const onBubbleClick = (e, m) => {
+    if (['AUDIO', 'VIDEO', 'A'].includes(e.target.tagName)) return;
+    // Tap a photo: open it full screen with zoom. (Long-press the photo, or tap the rest of the bubble, for the menu.)
+    if (e.target.tagName === 'IMG' && m.type === 'image' && m.url) { setZoom(m.url); return; }
+    openMenu(e.currentTarget, m);
   };
 
   const groupReactions = (m) => {
@@ -516,6 +546,9 @@ export default function Chat({ role, code, secret, name, hidden = false, onBack,
             {ready && !error && <span className={verified ? 'vf' : ''}><Icon name={verified ? 'shield' : 'lock'} size={11} /></span>}<span className="subtxt">{sub}</span>
           </div>
         </div>
+        <button className="talk-btn" onClick={requestTalk} aria-label="Tell your friend you want to talk" title="Ask to talk">
+          <Icon name="message" size={17} /><span>Talk</span>
+        </button>
         <button className="iconbtn" onClick={onTheme} aria-label="Switch theme"><Icon name={theme === 'dark' ? 'sun' : 'moon'} /></button>
         <button className="iconbtn" onClick={clearChat} aria-label="Clear chat for both"><Icon name="trash" /></button>
         <button className="iconbtn" onClick={onLock} aria-label="Lock"><Icon name="lock" /></button>
@@ -572,7 +605,10 @@ export default function Chat({ role, code, secret, name, hidden = false, onBack,
               )}
               {m.type !== 'text' && (m.failed ? broken : (
                 <>
-                  {m.type === 'image' && <img src={m.url} alt="" draggable={false} />}
+                  {m.type === 'image' && (
+                    <img src={m.url} alt="" draggable={false}
+                      onContextMenu={(e) => { e.preventDefault(); openMenu(e.currentTarget.closest('.bubble'), m); }} />
+                  )}
                   {m.type === 'video' && <video src={m.url} controls playsInline controlsList="nodownload" />}
                   {m.type === 'audio' && <audio src={m.url} controls controlsList="nodownload" />}
                   {m.type === 'file' && <a href={m.url} download={m.name || 'file'}>📎 {m.name || 'file'}</a>}
@@ -620,21 +656,35 @@ export default function Chat({ role, code, secret, name, hidden = false, onBack,
         </div>
       )}
 
+      {pickedMedia && (
+        <div className="ctxbar">
+          <div className="ctxbody">
+            <div className="ctxlabel">Ready to send</div>
+            <div className="ctxtext">{pickedMedia.blob.name || LABELS[pickedMedia.type] || 'File'}</div>
+          </div>
+          <button type="button" className="iconbtn small" onClick={() => setPickedMedia(null)} aria-label="Remove selected media">
+            <Icon name="x" size={16} />
+          </button>
+        </div>
+      )}
+
       <form className="composer" onSubmit={sendText}>
         <label className="icon" title="Photo / video / file">
           <Icon name="clip" size={20} />
-          <input type="file" accept="image/*,video/*,audio/*,*/*" onChange={onPick} hidden />
+          <input type="file" accept="image/*,.gif,video/*,audio/*,*/*" onChange={onPick} hidden />
         </label>
         <textarea ref={inputRef} rows={1} value={text} onKeyDown={onKeyDown} onChange={(e) => { setText(e.target.value); if (!hidden && !editing) typing.input(e.target.value); }}
           disabled={recording}
           placeholder={recording ? '● Recording... tap mic to send' : 'Type a message'} />
-        {text.trim() ? (
+        {text.trim() || pickedMedia ? (
           // onMouseDown/onTouchStart keep the text box focused, so tapping Send does not close the keyboard
           <button className="send" onMouseDown={(e) => e.preventDefault()}>{editing ? 'Save' : 'Send'}</button>
         ) : (
           <button type="button" className={`icon mic ${recording ? 'rec' : ''}`} onClick={toggleRecord}><Icon name="mic" size={20} /></button>
         )}
       </form>
+
+      {zoom && <ImageViewer src={zoom} onClose={() => setZoom(null)} />}
 
       {info && (
         <div className="popwrap" onClick={() => setInfo(false)}>

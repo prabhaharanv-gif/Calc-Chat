@@ -4,18 +4,23 @@ import { SERVER, SOCKET_OPTS } from './config.js';
 import { getIdentity } from './identity.js';
 import { rejoinGuest, rehostOwner } from './rejoin.js';
 import { keepAlive } from './keepalive.js';
+import { joinedChats, ownedChats } from './storage.js';
 
 // Keeps one light "inbox" connection per chat room (own code + joined code) while the app is open,
 // even when it is locked. The server sends only a tiny ping ("someone sent a message"), never content.
-export function useInbox(profile, armed, onPing, onFriend, onClosed) {
+export function useInbox(profile, armed, onPing, onFriend, onClosed, onTalk) {
   const cb = useRef(onPing);
   cb.current = onPing;
   const fcb = useRef(onFriend);
   fcb.current = onFriend;
   const ccb = useRef(onClosed);
   ccb.current = onClosed;
-  const joinedCode = profile.joined?.code;
-  const joinedSecret = profile.joined?.secret;
+  const tcb = useRef(onTalk);
+  tcb.current = onTalk;
+  const guests = joinedChats(profile);
+  const owners = ownedChats(profile);
+  const guestKey = guests.map((x) => `${x.code}:${x.secret}`).join('|');
+  const ownerKey = owners.map((x) => `${x.code}:${x.secret}`).join('|');
 
   useEffect(() => {
     if (!armed) return undefined;
@@ -26,8 +31,8 @@ export function useInbox(profile, armed, onPing, onFriend, onClosed) {
       const id = await getIdentity();
       if (dead) return;
       const rooms = [];
-      if (profile.ownCode) rooms.push({ role: 'owner', code: profile.ownCode, secret: profile.ownSecret });
-      if (joinedCode) rooms.push({ role: 'guest', code: joinedCode, secret: joinedSecret });
+      for (const room of owners) rooms.push({ role: 'owner', key: `owner:${room.code}`, code: room.code, secret: room.secret });
+      for (const room of guests) rooms.push({ role: 'guest', key: `guest:${room.code}`, code: room.code, secret: room.secret });
       for (const r of rooms) {
         const s = io(SERVER || undefined, {
           ...SOCKET_OPTS,
@@ -36,12 +41,13 @@ export function useInbox(profile, armed, onPing, onFriend, onClosed) {
         const alive = keepAlive(s);
         keepers.push(alive);
         s.on('ping', (p) => {
-          if (p?.from !== r.role) cb.current({ role: r.role, name: p?.name, time: p?.time, replay: p?.replay === true });
+          if (p?.from !== r.role) cb.current({ role: r.key, name: p?.name, time: p?.time, replay: p?.replay === true });
         });
         // Is the friend inside this chat right now? (owner room -> the guest, joined room -> the owner)
-        s.on('presence', (p) => fcb.current?.(r.role, !!(r.role === 'owner' ? p?.guest : p?.owner)));
-        s.on('disconnect', () => fcb.current?.(r.role, false));
+        s.on('presence', (p) => fcb.current?.(r.key, !!(r.role === 'owner' ? p?.guest : p?.owner)));
+        s.on('disconnect', () => fcb.current?.(r.key, false));
         s.on('closed', () => { if (r.role === 'guest') ccb.current?.(r.code); }); // the owner deleted the chat
+        s.on('talk', (p) => { if (p?.from !== r.role) tcb.current?.({ role: r.key, time: p?.time }); });
         s.on('connect_error', async (e) => {
           if (e.message === 'no_room' && r.role === 'owner') {
             alive.retry((await rehostOwner({ code: r.code, secret: r.secret, pub: id?.pubJson })) ? 500 : 5000);
@@ -56,5 +62,5 @@ export function useInbox(profile, armed, onPing, onFriend, onClosed) {
       }
     })();
     return () => { dead = true; keepers.forEach((k) => k.stop()); sockets.forEach((s) => s.disconnect()); };
-  }, [armed, profile.ownCode, profile.ownSecret, joinedCode, joinedSecret]);
+  }, [armed, ownerKey, guestKey]);
 }

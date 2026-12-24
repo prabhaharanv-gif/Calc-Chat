@@ -62,9 +62,10 @@ try {
   assert.equal((await send(b, 'ciphertext-2')).ok, true);
   await until(() => a.msgs.length === 2 && b.msgs.length === 2 && a.receipts.some((r) => r.state === 'delivered'));
   assert.equal(a.msgs.length, 2); assert.equal(b.msgs.length, 2);
-  assert.ok(a.msgs.every((m) => m.expiresAt - m.time === 30 * 60 * 1000), 'messages expire after exactly 30 minutes');
+  assert.equal(new Set(a.msgs.map((m) => m.expiresAt)).size, 1, 'all messages in the chat share one expiry time');
+  assert.ok(a.msgs.every((m) => m.expiresAt - m.time <= 30 * 60 * 1000), 'all messages clear 30 minutes after the first one');
   assert.ok(a.receipts.some((r) => r.state === 'delivered'), 'delivered receipt arrives');
-  pass('real-time messages work in both directions; expiry is 30 minutes; delivery receipts');
+  pass('real-time messages work in both directions; the whole chat shares a 30 minute expiry; delivery receipts');
 
   // 4. reconnect after a network interruption (the connection is cut abruptly, the client reconnects by itself)
   const before = b.connects;

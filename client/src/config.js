@@ -3,4 +3,9 @@
 export const SERVER = import.meta.env.VITE_SERVER_URL || '';
 // Chat connections use a WebSocket directly (faster, fewer round trips to a distant server) and fall back to HTTP
 // long-polling on networks that block WebSockets.
-export const SOCKET_OPTS = { transports: ['websocket', 'polling'], tryAllTransports: true };
+// `timeout`: how long one connection attempt may take (a sleeping host needs longer than the 20 s default to wake up).
+// Retries start after 1 s and never wait longer than 5 s between tries, so the chat is back quickly when the network is.
+export const SOCKET_OPTS = {
+  transports: ['websocket', 'polling'], tryAllTransports: true,
+  timeout: 30000, reconnectionDelay: 1000, reconnectionDelayMax: 5000,
+};
