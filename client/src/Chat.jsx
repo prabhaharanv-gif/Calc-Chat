@@ -741,9 +741,6 @@ export default function Chat({ role, code, secret, name, hidden = false, onBack,
             <button className="chat-menu-item" role="menuitem" onClick={() => { setHeaderMenu(false); requestTalk(); }}><Icon name="message" size={18} />Ask to talk</button>
             <button className="chat-menu-item" role="menuitem" disabled={!ready || status !== 'online' || !peerOnline || call.state !== 'idle'} onClick={() => { setHeaderMenu(false); startCall(false); }}><Icon name="phone" size={18} />Voice call</button>
             <button className="chat-menu-item" role="menuitem" disabled={!ready || status !== 'online' || !peerOnline || call.state !== 'idle'} onClick={() => { setHeaderMenu(false); startCall(true); }}><Icon name="video" size={18} />Video call</button>
-            <button className="chat-menu-item" role="menuitem" onClick={() => { setHeaderMenu(false); onTheme(); }}><Icon name={theme === 'dark' ? 'sun' : 'moon'} size={18} />Switch theme</button>
-            <button className="chat-menu-item" role="menuitem" onClick={() => { setHeaderMenu(false); clearChat(); }}><Icon name="trash" size={18} />Clear chat for both</button>
-            <button className="chat-menu-item" role="menuitem" onClick={() => { setHeaderMenu(false); onLock(); }}><Icon name="lock" size={18} />Lock</button>
           </div>
         </>}
       </header>

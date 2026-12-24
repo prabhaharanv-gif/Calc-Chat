@@ -159,7 +159,11 @@ button { font: inherit; cursor: pointer; border: 0; color: inherit; }
 @media (max-width: 560px) {
   .chat .bar { gap: 6px; padding: 8px 10px; }
   .chat-header-title { flex: 1; }
-  .chat-header-actions { display: none; }
+  .chat-header-actions { display: flex; gap: 4px; }
+  .chat-header-actions .talk-btn,
+  .chat-header-actions .call-launch { display: none; }
+  .chat-header-actions .iconbtn,
+  .chat-mobile-more { width: 34px; height: 36px; border-radius: 10px; }
   .chat-mobile-more { display: grid; }
 }
 .msgs { flex: 1; overflow-y: auto; padding: 14px; display: flex; flex-direction: column; gap: 8px; }
