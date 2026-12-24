@@ -10,6 +10,9 @@ import path from 'path';
 import fs from 'fs';
 import { fileURLToPath } from 'url';
 import { Server } from 'socket.io';
+import agoraToken from 'agora-token';
+
+const { RtcTokenBuilder, RtcRole } = agoraToken;
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = process.env.PORT || 4000;
@@ -23,12 +26,6 @@ const ROOM_CAP = Number(process.env.ROOM_CAP) || 60 * 1024 * 1024; // media per 
 // Media of ALL rooms together. Everything lives in RAM, so this keeps a small server from running out of memory
 // (which would restart it and lose every chat).
 const TOTAL_CAP = Number(process.env.TOTAL_CAP) || 90 * 1024 * 1024;
-let configuredIceServers = [];
-try {
-  const value = JSON.parse(process.env.ICE_SERVERS_JSON || '[]');
-  if (Array.isArray(value)) configuredIceServers = value.slice(0, 10).filter((server) =>
-    server && (typeof server.urls === 'string' || Array.isArray(server.urls)));
-} catch { /* malformed optional TURN configuration leaves STUN as the fallback */ }
 const MSG_TYPES = ['text', 'image', 'audio', 'video', 'file'];
 // A reaction is exactly one emoji (also flags, skin tones, joined emojis) - never free text.
 const ONE_EMOJI = /^(?:\p{Regional_Indicator}{2}|[0-9#*]\uFE0F?\u20E3|\p{Extended_Pictographic}[\uFE0F\p{Emoji_Modifier}\u{E0020}-\u{E007F}]*(?:\u200D\p{Extended_Pictographic}[\uFE0F\p{Emoji_Modifier}]*)*)$/u;
@@ -83,11 +80,30 @@ app.set('trust proxy', 1);
 app.use(cors());
 app.use(express.json({ limit: '10kb' }));
 app.use('/api', (_req, res, next) => { res.set('Cache-Control', 'no-store'); next(); });
-app.get('/api/ice-servers', (_req, res) => {
-  res.json({ iceServers: [
-    { urls: 'stun:stun.l.google.com:19302' },
-    ...configuredIceServers,
-  ] });
+// Agora's App Certificate stays on the server. A room member receives a short-lived
+// publisher token for the room channel and their role-specific UID.
+app.post('/api/agora/token', (req, res) => {
+  if (limited(req, 30)) return res.status(429).json({ error: 'rate' });
+  const { code, secret } = req.body || {};
+  if (!validCode(code) || !validSecret(secret)) return res.status(400).json({ error: 'bad_request' });
+  const room = rooms.get(code);
+  if (!room) return res.status(404).json({ error: 'no_room' });
+  const role = roleOf(room, secret);
+  if (!role) return res.status(403).json({ error: 'forbidden' });
+  const appId = process.env.AGORA_APP_ID || '5570cb2e74034bab808914f7cb7f5f9f';
+  const appCertificate = process.env.AGORA_APP_CERTIFICATE;
+  if (!appCertificate) return res.status(503).json({ error: 'agora_not_configured' });
+  const channel = `gc-${code.toLowerCase()}`;
+  const uid = role === 'owner' ? 1 : 2;
+  const expiresIn = 60 * 60;
+  try {
+    const token = RtcTokenBuilder.buildTokenWithUid(
+      appId, appCertificate, channel, uid, RtcRole.PUBLISHER, expiresIn, expiresIn,
+    );
+    res.json({ appId, channel, uid, token });
+  } catch {
+    res.status(500).json({ error: 'token_generation_failed' });
+  }
 });
 
 // Per-connection limits so one client cannot flood a room: at most MSG_RATE messages and EVENT_RATE events of any
@@ -336,24 +352,14 @@ io.on('connection', (socket) => {
   socket.on('hb', (ack) => { if (!tooMany(socket, 'ev', EVENT_RATE) && typeof ack === 'function') ack(); });
   socket.on('talk', () => relayTalk(socket, code, role));
 
-  // WebRTC media stays peer-to-peer and encrypted by DTLS-SRTP. The server only relays bounded setup messages.
+  // Agora carries encrypted voice/video; this socket only announces and accepts a private call.
   socket.on('call:offer', (p) => {
-    if (tooMany(socket, 'ev', EVENT_RATE) || typeof p?.sdp !== 'string' || p.sdp.length > 128 * 1024) return;
-    socket.to(code).emit('call:offer', { from: role, sdp: p.sdp, video: p.video === true });
+    if (tooMany(socket, 'ev', EVENT_RATE)) return;
+    socket.to(code).emit('call:offer', { from: role, video: p?.video === true });
   });
   socket.on('call:answer', (p) => {
-    if (tooMany(socket, 'ev', EVENT_RATE) || typeof p?.sdp !== 'string' || p.sdp.length > 128 * 1024) return;
-    socket.to(code).emit('call:answer', { from: role, sdp: p.sdp });
-  });
-  socket.on('call:ice', (p) => {
-    const c = p?.candidate;
-    if (tooMany(socket, 'ev', EVENT_RATE) || !c || typeof c.candidate !== 'string' || c.candidate.length > 4096) return;
-    socket.to(code).emit('call:ice', { from: role, candidate: {
-      candidate: c.candidate,
-      sdpMid: typeof c.sdpMid === 'string' ? c.sdpMid.slice(0, 128) : null,
-      sdpMLineIndex: Number.isInteger(c.sdpMLineIndex) ? c.sdpMLineIndex : null,
-      usernameFragment: typeof c.usernameFragment === 'string' ? c.usernameFragment.slice(0, 128) : undefined,
-    } });
+    if (tooMany(socket, 'ev', EVENT_RATE) || p?.accepted !== true) return;
+    socket.to(code).emit('call:answer', { from: role, accepted: true });
   });
   socket.on('call:reject', () => {
     if (!tooMany(socket, 'ev', EVENT_RATE)) socket.to(code).emit('call:reject', { from: role });

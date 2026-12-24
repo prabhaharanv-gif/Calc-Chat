@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { io } from 'socket.io-client';
-import { SERVER, SOCKET_OPTS, ICE_SERVERS } from './config.js';
+import { SERVER, SOCKET_OPTS } from './config.js';
 import Icon from './Icon.jsx';
 import { deriveKey, encryptBytes, decryptBytes, encText, decText, safetyNumber } from './e2e.js';
 import { getIdentity } from './identity.js';
@@ -86,94 +86,108 @@ export default function Chat({ role, code, secret, name, hidden = false, onBack,
   const [flash, setFlash] = useState(null);
   const sock = useRef(null);
   const callRef = useRef({ state: 'idle' });
-  const pcRef = useRef(null);
-  const localStreamRef = useRef(null);
+  const rtcClientRef = useRef(null);
+  const localTracksRef = useRef([]);
   const callTimer = useRef(null);
-  const pendingIce = useRef([]);
   const localVideoRef = useRef(null);
   const remoteVideoRef = useRef(null);
-  const remoteAudioRef = useRef(null);
   const setCallState = (next) => { callRef.current = next; setCall(next); };
   const finishCall = (notify = false) => {
     clearTimeout(callTimer.current);
     callTimer.current = null;
     if (notify && sock.current?.connected) sock.current.emit('call:end');
-    pcRef.current?.close();
-    pcRef.current = null;
-    localStreamRef.current?.getTracks().forEach((track) => track.stop());
-    localStreamRef.current = null;
+    const client = rtcClientRef.current;
+    rtcClientRef.current = null;
+    if (client) {
+      client.removeAllListeners();
+      client.leave().catch(() => {});
+    }
+    for (const track of localTracksRef.current) {
+      try { track.stop(); track.close(); } catch { /* already released */ }
+    }
+    localTracksRef.current = [];
     setLocalStream(null);
     setRemoteStream(null);
     setCallMuted(false);
     setCameraOff(false);
-    pendingIce.current = [];
     setCallState({ state: 'idle' });
   };
-  const makePeer = async (stream) => {
-    let iceServers = ICE_SERVERS;
+  const getAgoraToken = async () => {
+    const response = await fetch(`${SERVER}/api/agora/token`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code, secret }), cache: 'no-store',
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(result.error || 'agora_unavailable');
+    return result;
+  };
+  const joinAgora = async (video) => {
+    const { default: AgoraRTC } = await import('agora-rtc-sdk-ng');
+    const auth = await getAgoraToken();
+    const audioTrack = await AgoraRTC.createMicrophoneAudioTrack();
+    let videoTrack = null;
     try {
-      const response = await fetch(`${SERVER}/api/ice-servers`, { cache: 'no-store' });
-      if (response.ok) {
-        const config = await response.json();
-        if (Array.isArray(config.iceServers) && config.iceServers.length) iceServers = config.iceServers;
-      }
-    } catch { /* STUN-only fallback keeps calls usable when no TURN service is configured. */ }
-    const pc = new RTCPeerConnection({ iceServers });
-    pcRef.current = pc;
-    stream.getTracks().forEach((track) => pc.addTrack(track, stream));
-    pc.onicecandidate = (event) => {
-      if (event.candidate) sock.current?.emit('call:ice', { candidate: event.candidate.toJSON() });
-    };
-    pc.ontrack = (event) => setRemoteStream(event.streams?.[0] || new MediaStream([event.track]));
-    pc.onconnectionstatechange = () => {
-      if (pcRef.current !== pc) return;
-      if (pc.connectionState === 'connected') {
-        clearTimeout(callTimer.current);
-        callTimer.current = null;
-        setCallState({ ...callRef.current, state: 'active' });
-      }
-      else if (pc.connectionState === 'failed') {
-        finishCall(false);
-        setError('Call failed. This network may need TURN relay.');
-      }
-    };
-    return pc;
+      if (video) videoTrack = await AgoraRTC.createCameraVideoTrack();
+      const client = AgoraRTC.createClient({ mode: 'rtc', codec: 'vp8' });
+      rtcClientRef.current = client;
+      client.on('user-published', async (user, mediaType) => {
+        if (rtcClientRef.current !== client) return;
+        try {
+          await client.subscribe(user, mediaType);
+          const track = mediaType === 'audio' ? user.audioTrack : user.videoTrack;
+          if (mediaType === 'audio') track?.play();
+          setRemoteStream((current) => ({ ...current, [mediaType]: track }));
+          clearTimeout(callTimer.current);
+          callTimer.current = null;
+          setCallState({ ...callRef.current, state: 'active' });
+        } catch {
+          finishCall(true);
+          setError('Could not receive the call media. Try again.');
+        }
+      });
+      client.on('user-unpublished', (_user, mediaType) => {
+        setRemoteStream((current) => current ? { ...current, [mediaType]: null } : current);
+      });
+      client.on('user-left', () => {
+        if (rtcClientRef.current === client) finishCall(false);
+      });
+      localTracksRef.current = [audioTrack, ...(videoTrack ? [videoTrack] : [])];
+      setLocalStream({ audio: audioTrack, video: videoTrack });
+      await client.join(auth.appId, auth.channel, auth.token, auth.uid);
+      await client.publish(localTracksRef.current);
+    } catch (error) {
+      audioTrack.stop(); audioTrack.close();
+      if (videoTrack) { videoTrack.stop(); videoTrack.close(); }
+      throw error;
+    }
   };
   const startCall = async (video = false) => {
     if (!sock.current?.connected || callRef.current.state !== 'idle') return;
-    if (!navigator.mediaDevices?.getUserMedia) return alert('Calls need camera and microphone access over HTTPS.');
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: video ? { facingMode: 'user' } : false });
-      localStreamRef.current = stream;
-      setLocalStream(stream);
       setCallState({ state: 'outgoing', video });
-      const pc = await makePeer(stream);
-      const offer = await pc.createOffer();
-      await pc.setLocalDescription(offer);
-      sock.current.emit('call:offer', { sdp: offer.sdp, video });
+      await joinAgora(video);
+      sock.current.emit('call:offer', { video });
       callTimer.current = setTimeout(() => finishCall(true), 45000);
     } catch (e) {
       finishCall(false);
-      alert(e?.name === 'NotAllowedError' ? 'Camera or microphone permission denied.' : 'Could not start the call. Check camera and microphone access.');
+      alert(e.message === 'agora_not_configured'
+        ? 'Agora server setup pending. Add the App Certificate as AGORA_APP_CERTIFICATE in Northflank.'
+        : e?.name === 'NotAllowedError' ? 'Camera or microphone permission denied.'
+          : 'Could not start the Agora call. Check internet and microphone/camera access.');
     }
   };
   const answerCall = async () => {
     const incoming = callRef.current;
-    if (incoming.state !== 'incoming' || !incoming.offer || !navigator.mediaDevices?.getUserMedia) return;
+    if (incoming.state !== 'incoming') return;
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: incoming.video ? { facingMode: 'user' } : false });
-      localStreamRef.current = stream;
-      setLocalStream(stream);
-      const pc = await makePeer(stream);
-      await pc.setRemoteDescription({ type: 'offer', sdp: incoming.offer });
-      for (const candidate of pendingIce.current.splice(0)) await pc.addIceCandidate(candidate);
-      const answer = await pc.createAnswer();
-      await pc.setLocalDescription(answer);
       setCallState({ state: 'connecting', video: incoming.video });
-      sock.current?.emit('call:answer', { sdp: answer.sdp });
-    } catch {
+      await joinAgora(incoming.video);
+      sock.current?.emit('call:answer', { accepted: true });
+    } catch (e) {
       finishCall(true);
-      alert('Could not answer the call. Check camera and microphone access.');
+      alert(e.message === 'agora_not_configured'
+        ? 'Agora server setup pending. Add the App Certificate as AGORA_APP_CERTIFICATE in Northflank.'
+        : 'Could not answer the Agora call. Check internet and microphone/camera access.');
     }
   };
   const rejectCall = () => {
@@ -182,22 +196,21 @@ export default function Chat({ role, code, secret, name, hidden = false, onBack,
   };
   const toggleCallMute = () => {
     const next = !callMuted;
-    localStream?.getAudioTracks().forEach((track) => { track.enabled = !next; });
+    localStream?.audio?.setEnabled(!next).catch(() => {});
     setCallMuted(next);
   };
   const toggleCamera = () => {
     const next = !cameraOff;
-    localStream?.getVideoTracks().forEach((track) => { track.enabled = !next; });
+    localStream?.video?.setEnabled(!next).catch(() => {});
     setCameraOff(next);
   };
   useEffect(() => {
-    if (localVideoRef.current && localStream) localVideoRef.current.srcObject = localStream;
-    if (remoteVideoRef.current && remoteStream) remoteVideoRef.current.srcObject = remoteStream;
-    if (remoteAudioRef.current && remoteStream) remoteAudioRef.current.srcObject = remoteStream;
-  }, [localStream, remoteStream, call.state]);
+    if (localVideoRef.current && localStream?.video) localStream.video.play(localVideoRef.current);
+    if (remoteVideoRef.current && remoteStream?.video) remoteStream.video.play(remoteVideoRef.current);
+  }, [localStream, remoteStream]);
   useEffect(() => () => {
-    pcRef.current?.close();
-    localStreamRef.current?.getTracks().forEach((track) => track.stop());
+    rtcClientRef.current?.leave().catch(() => {});
+    localTracksRef.current.forEach((track) => { track.stop(); track.close(); });
   }, []);
   // A photo that expires or is deleted while open is closed (its temporary URL is gone).
   useEffect(() => { if (zoom && !msgs.some((m) => m.url === zoom)) setZoom(null); }, [msgs, zoom]);
@@ -258,27 +271,16 @@ export default function Chat({ role, code, secret, name, hidden = false, onBack,
       s.on('connect', () => { errs = 0; transfer.current.history = true; setStatus('online'); setError(''); sendMeta(); }); // the server forgets our encrypted name when it restarts
       s.on('disconnect', () => { transfer.current = { history: false, uploads: 0 }; showTyping(false); setStatus('offline'); finishCall(false); });
       s.on('call:offer', (offer) => {
-        if (offer?.from === role || typeof offer?.sdp !== 'string') return;
+        if (offer?.from === role) return;
         if (callRef.current.state !== 'idle') { s.emit('call:reject'); return; }
-        setCallState({ state: 'incoming', video: offer.video === true, offer: offer.sdp });
+        setCallState({ state: 'incoming', video: offer.video === true });
         callTimer.current = setTimeout(() => {
           if (callRef.current.state === 'incoming') { s.emit('call:reject'); finishCall(false); }
         }, 45000);
       });
-      s.on('call:answer', async (answer) => {
-        const pc = pcRef.current;
-        if (!pc || answer?.from === role || typeof answer?.sdp !== 'string') return;
-        try {
-          await pc.setRemoteDescription({ type: 'answer', sdp: answer.sdp });
-          for (const candidate of pendingIce.current.splice(0)) await pc.addIceCandidate(candidate);
-          setCallState({ ...callRef.current, state: 'connecting' });
-        } catch { finishCall(false); }
-      });
-      s.on('call:ice', async (packet) => {
-        if (packet?.from === role || !packet?.candidate) return;
-        const pc = pcRef.current;
-        if (!pc || !pc.remoteDescription) { pendingIce.current.push(packet.candidate); return; }
-        try { await pc.addIceCandidate(packet.candidate); } catch { /* stale candidate from a replaced connection */ }
+      s.on('call:answer', (answer) => {
+        if (answer?.from === role || answer?.accepted !== true) return;
+        if (callRef.current.state !== 'active') setCallState({ ...callRef.current, state: 'connecting' });
       });
       s.on('call:reject', (packet) => {
         if (packet?.from !== role) { finishCall(false); setError('Call declined.'); }
@@ -883,10 +885,9 @@ export default function Chat({ role, code, secret, name, hidden = false, onBack,
         <div className="call-screen" role="dialog" aria-modal="true" aria-label={`${call.video ? 'Video' : 'Voice'} call with ${peerName}`}>
           <div className="call-title"><b>{peerName}</b><span>{call.state === 'incoming' ? `Incoming ${call.video ? 'video' : 'voice'} call` : call.state === 'outgoing' ? 'Calling...' : call.state === 'active' ? 'Connected' : 'Connecting...'}</span></div>
           <div className={`call-stage ${call.video ? 'has-video' : ''}`}>
-            {call.video && <video ref={remoteVideoRef} autoPlay playsInline muted className="call-remote-video" />}
+            {call.video && <div ref={remoteVideoRef} className="call-remote-video" />}
             {!call.video && <div className="call-avatar">{peerName.slice(0, 1).toUpperCase()}</div>}
-            {call.video && localStream && <video ref={localVideoRef} autoPlay playsInline muted className="call-local-video" />}
-            <audio ref={remoteAudioRef} autoPlay />
+            {call.video && localStream && <div ref={localVideoRef} className="call-local-video" />}
           </div>
           <div className="call-controls">
             {call.state === 'incoming' ? (

@@ -24,7 +24,7 @@ Encryption needs a secure context: `https://` or `http://localhost` (the Android
 ## Deploy (so anyone on any network can use it)
 Needs HTTPS. Push this folder to GitHub and create a web service (see `render.yaml`; any Node host works). Run exactly **one** instance: messages live in RAM.
 
-For calls that fail across mobile networks, set the host's secret runtime variable `ICE_SERVERS_JSON` to the JSON ICE server array from a TURN provider. The server exposes that array only at call setup; do not commit TURN credentials to this repository. Without it, calls use STUN only.
+Calls use Agora RTC. Set `AGORA_APP_CERTIFICATE` as a secret runtime environment variable on the host; never commit it to this repository. The Agora App ID can be set as `AGORA_APP_ID` (the current project ID is the server fallback).
 
 ## Android app
 ```powershell

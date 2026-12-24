@@ -49,6 +49,9 @@
     a hash), the two devices' public encryption keys, message times, the approximate size class of each message, sent /
     delivered / read status, whether a device is online and a momentary "typing" signal (passed on, never kept; not sent
     when you appear offline). This data lives in memory and disappears with the chat.</li>
+    <li><b>Voice and video calls.</b> Calls use Agora RTC to connect the two devices. The app server creates short-lived
+    call tokens but does not record or store call audio or video. Agora processes live call media to relay it between
+    participants; call media is not end-to-end encrypted by Gamaroon.</li>
     <li><b>IP address.</b> Your connection's IP address is visible to the server and is used in memory to limit abuse
     (rate limiting). We do not store it and do not keep access logs of chats.</li>
   </ul>
@@ -82,6 +85,7 @@
     <li><b>Notifications</b> &ndash; the generic game reminder described above.</li>
     <li><b>Foreground service (special use)</b> &ndash; keeps one small encrypted connection open so the generic reminder can be shown while the app is closed.</li>
     <li><b>Microphone</b> &ndash; only when you record a voice message.</li>
+    <li><b>Microphone and camera</b> &ndash; only while you place or answer a voice/video call.</li>
     <li>Photos, videos and files are chosen through the system file picker; the app does not read your gallery.</li>
   </ul>
 
