@@ -128,6 +128,15 @@ button { font: inherit; cursor: pointer; border: 0; color: inherit; }
 .chat .bar { border-bottom: 1px solid var(--border); }
 .chat .composer { border-top: 1px solid var(--border); }
 .chat .bar { justify-content: flex-start; }
+.chat-header { position: relative; z-index: 2; }
+.chat-header-title { overflow: hidden; }
+.chat-header-actions { display: flex; align-items: center; gap: 8px; }
+.chat-mobile-more { display: none; }
+.chat-menu-backdrop { position: fixed; inset: 0; z-index: 39; background: transparent; }
+.chat-more-menu { position: absolute; z-index: 40; top: calc(100% + 6px); right: 10px; min-width: 200px; padding: 6px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); box-shadow: 0 12px 32px rgba(0,0,0,.24); }
+.chat-menu-item { width: 100%; min-height: 42px; display: flex; align-items: center; gap: 12px; padding: 8px 10px; border-radius: 9px; background: transparent; color: var(--text); text-align: left; font-size: .9rem; white-space: nowrap; }
+.chat-menu-item:active { background: var(--surface2); }
+.chat-menu-item:disabled { opacity: .45; }
 .call-launch { width: 36px; height: 36px; border-radius: 11px; }
 .call-launch:disabled { opacity: .4; cursor: default; }
 .call-screen { position: fixed; inset: 0; z-index: 80; background: #101014; color: #fff; display: flex; flex-direction: column; align-items: center; padding: max(18px, env(safe-area-inset-top)) 16px max(24px, env(safe-area-inset-bottom)); }
@@ -145,6 +154,12 @@ button { font: inherit; cursor: pointer; border: 0; color: inherit; }
 .call-control.accept { background: #24a148; transform: rotate(-135deg); }
 .call-control.reject { background: #e23d4f; transform: rotate(135deg); }
 .call-control:active { transform: scale(.95); }
+@media (max-width: 560px) {
+  .chat .bar { gap: 6px; padding: 8px 10px; }
+  .chat-header-title { flex: 1; }
+  .chat-header-actions { display: none; }
+  .chat-mobile-more { display: grid; }
+}
 .msgs { flex: 1; overflow-y: auto; padding: 14px; display: flex; flex-direction: column; gap: 8px; }
 .empty { margin: auto; text-align: center; color: var(--muted); display: flex; flex-direction: column; gap: 8px; padding: 0 20px; }
 .empty b { color: var(--text); letter-spacing: .15em; }

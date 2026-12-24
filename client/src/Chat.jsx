@@ -80,6 +80,7 @@ export default function Chat({ role, code, secret, name, hidden = false, onBack,
   const [remoteStream, setRemoteStream] = useState(null);
   const [callMuted, setCallMuted] = useState(false);
   const [cameraOff, setCameraOff] = useState(false);
+  const [headerMenu, setHeaderMenu] = useState(false);
   const [replyTo, setReplyTo] = useState(null);
   const [editing, setEditing] = useState(null);
   const [flash, setFlash] = useState(null);
@@ -667,6 +668,7 @@ export default function Chat({ role, code, secret, name, hidden = false, onBack,
   useBack(() => {
     if (picker) setPicker(null);
     else if (menu) setMenu(null);
+    else if (headerMenu) setHeaderMenu(false);
     else if (info) setInfo(false);
     else if (callRef.current.state !== 'idle') finishCall(true);
     else onBack();
@@ -677,22 +679,38 @@ export default function Chat({ role, code, secret, name, hidden = false, onBack,
 
   return (
     <div className="page chat">
-      <header className="bar">
+      <header className="bar chat-header">
         <button className="iconbtn" onClick={onBack} aria-label="Back"><Icon name="back" /></button>
-        <div className="grow" onClick={() => setInfo(true)} style={{ cursor: 'pointer' }}>
+        <div className="grow chat-header-title" onClick={() => setInfo(true)} style={{ cursor: 'pointer' }}>
           <div>{peerName}</div>
           <div className="muted small subline">
             {ready && !error && <span className={verified ? 'vf' : ''}><Icon name={verified ? 'shield' : 'lock'} size={11} /></span>}<span className="subtxt">{sub}</span>
           </div>
         </div>
-        <button className="talk-btn" onClick={requestTalk} aria-label="Tell your friend you want to talk" title="Ask to talk">
-          <Icon name="message" size={17} /><span>Talk</span>
+        <div className="chat-header-actions">
+          <button className="talk-btn" onClick={requestTalk} aria-label="Tell your friend you want to talk" title="Ask to talk">
+            <Icon name="message" size={17} /><span>Talk</span>
+          </button>
+          <button className="iconbtn call-launch" onClick={() => startCall(false)} disabled={!ready || !peerOnline || status !== 'online' || call.state !== 'idle'} aria-label="Start voice call" title="Voice call"><Icon name="phone" size={19} /></button>
+          <button className="iconbtn call-launch" onClick={() => startCall(true)} disabled={!ready || !peerOnline || status !== 'online' || call.state !== 'idle'} aria-label="Start video call" title="Video call"><Icon name="video" size={19} /></button>
+          <button className="iconbtn" onClick={onTheme} aria-label="Switch theme"><Icon name={theme === 'dark' ? 'sun' : 'moon'} /></button>
+          <button className="iconbtn" onClick={clearChat} aria-label="Clear chat for both"><Icon name="trash" /></button>
+          <button className="iconbtn" onClick={onLock} aria-label="Lock"><Icon name="lock" /></button>
+        </div>
+        <button className="iconbtn chat-mobile-more" onClick={() => setHeaderMenu((open) => !open)} aria-label="More chat options" aria-expanded={headerMenu}>
+          <Icon name="more" />
         </button>
-        <button className="iconbtn call-launch" onClick={() => startCall(false)} disabled={!ready || !peerOnline || status !== 'online' || call.state !== 'idle'} aria-label="Start voice call" title="Voice call"><Icon name="phone" size={19} /></button>
-        <button className="iconbtn call-launch" onClick={() => startCall(true)} disabled={!ready || !peerOnline || status !== 'online' || call.state !== 'idle'} aria-label="Start video call" title="Video call"><Icon name="video" size={19} /></button>
-        <button className="iconbtn" onClick={onTheme} aria-label="Switch theme"><Icon name={theme === 'dark' ? 'sun' : 'moon'} /></button>
-        <button className="iconbtn" onClick={clearChat} aria-label="Clear chat for both"><Icon name="trash" /></button>
-        <button className="iconbtn" onClick={onLock} aria-label="Lock"><Icon name="lock" /></button>
+        {headerMenu && <>
+          <button className="chat-menu-backdrop" aria-label="Close menu" onClick={() => setHeaderMenu(false)} />
+          <div className="chat-more-menu" role="menu">
+            <button className="chat-menu-item" role="menuitem" onClick={() => { setHeaderMenu(false); requestTalk(); }}><Icon name="message" size={18} />Ask to talk</button>
+            <button className="chat-menu-item" role="menuitem" disabled={!ready || !peerOnline || status !== 'online' || call.state !== 'idle'} onClick={() => { setHeaderMenu(false); startCall(false); }}><Icon name="phone" size={18} />Voice call</button>
+            <button className="chat-menu-item" role="menuitem" disabled={!ready || !peerOnline || status !== 'online' || call.state !== 'idle'} onClick={() => { setHeaderMenu(false); startCall(true); }}><Icon name="video" size={18} />Video call</button>
+            <button className="chat-menu-item" role="menuitem" onClick={() => { setHeaderMenu(false); onTheme(); }}><Icon name={theme === 'dark' ? 'sun' : 'moon'} size={18} />Switch theme</button>
+            <button className="chat-menu-item" role="menuitem" onClick={() => { setHeaderMenu(false); clearChat(); }}><Icon name="trash" size={18} />Clear chat for both</button>
+            <button className="chat-menu-item" role="menuitem" onClick={() => { setHeaderMenu(false); onLock(); }}><Icon name="lock" size={18} />Lock</button>
+          </div>
+        </>}
       </header>
 
       {reminder && msgs.length > 0 && (
