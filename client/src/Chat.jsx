@@ -109,8 +109,16 @@ export default function Chat({ role, code, secret, name, hidden = false, onBack,
     pendingIce.current = [];
     setCallState({ state: 'idle' });
   };
-  const makePeer = (stream) => {
-    const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
+  const makePeer = async (stream) => {
+    let iceServers = ICE_SERVERS;
+    try {
+      const response = await fetch(`${SERVER}/api/ice-servers`, { cache: 'no-store' });
+      if (response.ok) {
+        const config = await response.json();
+        if (Array.isArray(config.iceServers) && config.iceServers.length) iceServers = config.iceServers;
+      }
+    } catch { /* STUN-only fallback keeps calls usable when no TURN service is configured. */ }
+    const pc = new RTCPeerConnection({ iceServers });
     pcRef.current = pc;
     stream.getTracks().forEach((track) => pc.addTrack(track, stream));
     pc.onicecandidate = (event) => {
@@ -126,7 +134,7 @@ export default function Chat({ role, code, secret, name, hidden = false, onBack,
       }
       else if (pc.connectionState === 'failed') {
         finishCall(false);
-        setError('Call could not connect. Both devices need a stable internet connection.');
+        setError('Call failed. This network may need TURN relay.');
       }
     };
     return pc;
@@ -139,7 +147,7 @@ export default function Chat({ role, code, secret, name, hidden = false, onBack,
       localStreamRef.current = stream;
       setLocalStream(stream);
       setCallState({ state: 'outgoing', video });
-      const pc = makePeer(stream);
+      const pc = await makePeer(stream);
       const offer = await pc.createOffer();
       await pc.setLocalDescription(offer);
       sock.current.emit('call:offer', { sdp: offer.sdp, video });
@@ -156,7 +164,7 @@ export default function Chat({ role, code, secret, name, hidden = false, onBack,
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: incoming.video ? { facingMode: 'user' } : false });
       localStreamRef.current = stream;
       setLocalStream(stream);
-      const pc = makePeer(stream);
+      const pc = await makePeer(stream);
       await pc.setRemoteDescription({ type: 'offer', sdp: incoming.offer });
       for (const candidate of pendingIce.current.splice(0)) await pc.addIceCandidate(candidate);
       const answer = await pc.createAnswer();
