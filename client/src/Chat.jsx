@@ -75,10 +75,120 @@ export default function Chat({ role, code, secret, name, hidden = false, onBack,
   const [picker, setPicker] = useState(null); // message being reacted to with any emoji
   const [zoom, setZoom] = useState(null); // photo shown full screen (in-memory URL)
   const [pickedMedia, setPickedMedia] = useState(null); // selected locally; sent only after the user taps Send
+  const [call, setCall] = useState({ state: 'idle' });
+  const [localStream, setLocalStream] = useState(null);
+  const [remoteStream, setRemoteStream] = useState(null);
+  const [callMuted, setCallMuted] = useState(false);
+  const [cameraOff, setCameraOff] = useState(false);
   const [replyTo, setReplyTo] = useState(null);
   const [editing, setEditing] = useState(null);
   const [flash, setFlash] = useState(null);
   const sock = useRef(null);
+  const callRef = useRef({ state: 'idle' });
+  const pcRef = useRef(null);
+  const localStreamRef = useRef(null);
+  const callTimer = useRef(null);
+  const pendingIce = useRef([]);
+  const localVideoRef = useRef(null);
+  const remoteVideoRef = useRef(null);
+  const remoteAudioRef = useRef(null);
+  const setCallState = (next) => { callRef.current = next; setCall(next); };
+  const finishCall = (notify = false) => {
+    clearTimeout(callTimer.current);
+    callTimer.current = null;
+    if (notify && sock.current?.connected) sock.current.emit('call:end');
+    pcRef.current?.close();
+    pcRef.current = null;
+    localStreamRef.current?.getTracks().forEach((track) => track.stop());
+    localStreamRef.current = null;
+    setLocalStream(null);
+    setRemoteStream(null);
+    setCallMuted(false);
+    setCameraOff(false);
+    pendingIce.current = [];
+    setCallState({ state: 'idle' });
+  };
+  const makePeer = (stream) => {
+    const pc = new RTCPeerConnection({
+      iceServers: [{ urls: 'stun:stun.l.google.com:19302' }],
+    });
+    pcRef.current = pc;
+    stream.getTracks().forEach((track) => pc.addTrack(track, stream));
+    pc.onicecandidate = (event) => {
+      if (event.candidate) sock.current?.emit('call:ice', { candidate: event.candidate.toJSON() });
+    };
+    pc.ontrack = (event) => setRemoteStream(event.streams?.[0] || new MediaStream([event.track]));
+    pc.onconnectionstatechange = () => {
+      if (pcRef.current !== pc) return;
+      if (pc.connectionState === 'connected') {
+        clearTimeout(callTimer.current);
+        callTimer.current = null;
+        setCallState({ ...callRef.current, state: 'active' });
+      }
+      else if (pc.connectionState === 'failed') finishCall(false);
+    };
+    return pc;
+  };
+  const startCall = async (video = false) => {
+    if (!sock.current?.connected || callRef.current.state !== 'idle') return;
+    if (!navigator.mediaDevices?.getUserMedia) return alert('Calls need camera and microphone access over HTTPS.');
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: video ? { facingMode: 'user' } : false });
+      localStreamRef.current = stream;
+      setLocalStream(stream);
+      setCallState({ state: 'outgoing', video });
+      const pc = makePeer(stream);
+      const offer = await pc.createOffer();
+      await pc.setLocalDescription(offer);
+      sock.current.emit('call:offer', { sdp: offer.sdp, video });
+      callTimer.current = setTimeout(() => finishCall(true), 45000);
+    } catch (e) {
+      finishCall(false);
+      alert(e?.name === 'NotAllowedError' ? 'Camera or microphone permission denied.' : 'Could not start the call. Check camera and microphone access.');
+    }
+  };
+  const answerCall = async () => {
+    const incoming = callRef.current;
+    if (incoming.state !== 'incoming' || !incoming.offer || !navigator.mediaDevices?.getUserMedia) return;
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: incoming.video ? { facingMode: 'user' } : false });
+      localStreamRef.current = stream;
+      setLocalStream(stream);
+      const pc = makePeer(stream);
+      await pc.setRemoteDescription({ type: 'offer', sdp: incoming.offer });
+      for (const candidate of pendingIce.current.splice(0)) await pc.addIceCandidate(candidate);
+      const answer = await pc.createAnswer();
+      await pc.setLocalDescription(answer);
+      setCallState({ state: 'connecting', video: incoming.video });
+      sock.current?.emit('call:answer', { sdp: answer.sdp });
+    } catch {
+      finishCall(true);
+      alert('Could not answer the call. Check camera and microphone access.');
+    }
+  };
+  const rejectCall = () => {
+    sock.current?.emit('call:reject');
+    finishCall(false);
+  };
+  const toggleCallMute = () => {
+    const next = !callMuted;
+    localStream?.getAudioTracks().forEach((track) => { track.enabled = !next; });
+    setCallMuted(next);
+  };
+  const toggleCamera = () => {
+    const next = !cameraOff;
+    localStream?.getVideoTracks().forEach((track) => { track.enabled = !next; });
+    setCameraOff(next);
+  };
+  useEffect(() => {
+    if (localVideoRef.current && localStream) localVideoRef.current.srcObject = localStream;
+    if (remoteVideoRef.current && remoteStream) remoteVideoRef.current.srcObject = remoteStream;
+    if (remoteAudioRef.current && remoteStream) remoteAudioRef.current.srcObject = remoteStream;
+  }, [localStream, remoteStream, call.state]);
+  useEffect(() => () => {
+    pcRef.current?.close();
+    localStreamRef.current?.getTracks().forEach((track) => track.stop());
+  }, []);
   // A photo that expires or is deleted while open is closed (its temporary URL is gone).
   useEffect(() => { if (zoom && !msgs.some((m) => m.url === zoom)) setZoom(null); }, [msgs, zoom]);
   const [reminder, setReminder] = useState(''); // "will be cleared in ... min" popup
@@ -136,7 +246,34 @@ export default function Chat({ role, code, secret, name, hidden = false, onBack,
 
       let errs = 0; // failed connection attempts in a row
       s.on('connect', () => { errs = 0; transfer.current.history = true; setStatus('online'); setError(''); sendMeta(); }); // the server forgets our encrypted name when it restarts
-      s.on('disconnect', () => { transfer.current = { history: false, uploads: 0 }; showTyping(false); setStatus('offline'); });
+      s.on('disconnect', () => { transfer.current = { history: false, uploads: 0 }; showTyping(false); setStatus('offline'); finishCall(false); });
+      s.on('call:offer', (offer) => {
+        if (offer?.from === role || typeof offer?.sdp !== 'string') return;
+        if (callRef.current.state !== 'idle') { s.emit('call:reject'); return; }
+        setCallState({ state: 'incoming', video: offer.video === true, offer: offer.sdp });
+        callTimer.current = setTimeout(() => {
+          if (callRef.current.state === 'incoming') { s.emit('call:reject'); finishCall(false); }
+        }, 45000);
+      });
+      s.on('call:answer', async (answer) => {
+        const pc = pcRef.current;
+        if (!pc || answer?.from === role || typeof answer?.sdp !== 'string') return;
+        try {
+          await pc.setRemoteDescription({ type: 'answer', sdp: answer.sdp });
+          for (const candidate of pendingIce.current.splice(0)) await pc.addIceCandidate(candidate);
+          setCallState({ ...callRef.current, state: 'connecting' });
+        } catch { finishCall(false); }
+      });
+      s.on('call:ice', async (packet) => {
+        if (packet?.from === role || !packet?.candidate) return;
+        const pc = pcRef.current;
+        if (!pc || !pc.remoteDescription) { pendingIce.current.push(packet.candidate); return; }
+        try { await pc.addIceCandidate(packet.candidate); } catch { /* stale candidate from a replaced connection */ }
+      });
+      s.on('call:reject', (packet) => {
+        if (packet?.from !== role) { finishCall(false); setError('Call declined.'); }
+      });
+      s.on('call:end', (packet) => { if (packet?.from !== role) finishCall(false); });
       s.on('typing', (t) => { if (t?.from !== role) showTyping(t?.on === true); });
       s.on('connect_error', async (e) => {
         if (e.message === 'no_room' && role === 'owner' && await rehostOwner({ code, secret, pub: id.pubJson })) { alive.retry(300); return; }
@@ -270,6 +407,7 @@ export default function Chat({ role, code, secret, name, hidden = false, onBack,
       dead = true;
       clearInterval(timer);
       alive?.stop();
+      finishCall(false);
       s?.disconnect();
       revoke(msgsRef.current);
       msgsRef.current = [];
@@ -530,6 +668,7 @@ export default function Chat({ role, code, secret, name, hidden = false, onBack,
     if (picker) setPicker(null);
     else if (menu) setMenu(null);
     else if (info) setInfo(false);
+    else if (callRef.current.state !== 'idle') finishCall(true);
     else onBack();
     return true;
   });
@@ -549,6 +688,8 @@ export default function Chat({ role, code, secret, name, hidden = false, onBack,
         <button className="talk-btn" onClick={requestTalk} aria-label="Tell your friend you want to talk" title="Ask to talk">
           <Icon name="message" size={17} /><span>Talk</span>
         </button>
+        <button className="iconbtn call-launch" onClick={() => startCall(false)} disabled={!ready || !peerOnline || status !== 'online' || call.state !== 'idle'} aria-label="Start voice call" title="Voice call"><Icon name="phone" size={19} /></button>
+        <button className="iconbtn call-launch" onClick={() => startCall(true)} disabled={!ready || !peerOnline || status !== 'online' || call.state !== 'idle'} aria-label="Start video call" title="Video call"><Icon name="video" size={19} /></button>
         <button className="iconbtn" onClick={onTheme} aria-label="Switch theme"><Icon name={theme === 'dark' ? 'sun' : 'moon'} /></button>
         <button className="iconbtn" onClick={clearChat} aria-label="Clear chat for both"><Icon name="trash" /></button>
         <button className="iconbtn" onClick={onLock} aria-label="Lock"><Icon name="lock" /></button>
@@ -685,6 +826,32 @@ export default function Chat({ role, code, secret, name, hidden = false, onBack,
       </form>
 
       {zoom && <ImageViewer src={zoom} onClose={() => setZoom(null)} />}
+
+      {call.state !== 'idle' && (
+        <div className="call-screen" role="dialog" aria-modal="true" aria-label={`${call.video ? 'Video' : 'Voice'} call with ${peerName}`}>
+          <div className="call-title"><b>{peerName}</b><span>{call.state === 'incoming' ? `Incoming ${call.video ? 'video' : 'voice'} call` : call.state === 'outgoing' ? 'Calling...' : call.state === 'active' ? 'Connected' : 'Connecting...'}</span></div>
+          <div className={`call-stage ${call.video ? 'has-video' : ''}`}>
+            {call.video && <video ref={remoteVideoRef} autoPlay playsInline muted className="call-remote-video" />}
+            {!call.video && <div className="call-avatar">{peerName.slice(0, 1).toUpperCase()}</div>}
+            {call.video && localStream && <video ref={localVideoRef} autoPlay playsInline muted className="call-local-video" />}
+            <audio ref={remoteAudioRef} autoPlay />
+          </div>
+          <div className="call-controls">
+            {call.state === 'incoming' ? (
+              <>
+                <button className="call-control reject" onClick={rejectCall} aria-label="Reject call"><Icon name="phone" size={21} /></button>
+                <button className="call-control accept" onClick={answerCall} aria-label="Answer call"><Icon name={call.video ? 'video' : 'phone'} size={21} /></button>
+              </>
+            ) : (
+              <>
+                <button className={`call-control ${callMuted ? 'toggled' : ''}`} onClick={toggleCallMute} aria-label={callMuted ? 'Unmute microphone' : 'Mute microphone'}><Icon name="mic" size={21} /></button>
+                {call.video && <button className={`call-control ${cameraOff ? 'toggled' : ''}`} onClick={toggleCamera} aria-label={cameraOff ? 'Turn camera on' : 'Turn camera off'}><Icon name="video" size={21} /></button>}
+                <button className="call-control reject" onClick={() => finishCall(true)} aria-label="End call"><Icon name="phone" size={21} /></button>
+              </>
+            )}
+          </div>
+        </div>
+      )}
 
       {info && (
         <div className="popwrap" onClick={() => setInfo(false)}>

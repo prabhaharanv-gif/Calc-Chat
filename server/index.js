@@ -324,6 +324,32 @@ io.on('connection', (socket) => {
   socket.on('hb', (ack) => { if (!tooMany(socket, 'ev', EVENT_RATE) && typeof ack === 'function') ack(); });
   socket.on('talk', () => relayTalk(socket, code, role));
 
+  // WebRTC media stays peer-to-peer and encrypted by DTLS-SRTP. The server only relays bounded setup messages.
+  socket.on('call:offer', (p) => {
+    if (tooMany(socket, 'ev', EVENT_RATE) || typeof p?.sdp !== 'string' || p.sdp.length > 128 * 1024) return;
+    socket.to(code).emit('call:offer', { from: role, sdp: p.sdp, video: p.video === true });
+  });
+  socket.on('call:answer', (p) => {
+    if (tooMany(socket, 'ev', EVENT_RATE) || typeof p?.sdp !== 'string' || p.sdp.length > 128 * 1024) return;
+    socket.to(code).emit('call:answer', { from: role, sdp: p.sdp });
+  });
+  socket.on('call:ice', (p) => {
+    const c = p?.candidate;
+    if (tooMany(socket, 'ev', EVENT_RATE) || !c || typeof c.candidate !== 'string' || c.candidate.length > 4096) return;
+    socket.to(code).emit('call:ice', { from: role, candidate: {
+      candidate: c.candidate,
+      sdpMid: typeof c.sdpMid === 'string' ? c.sdpMid.slice(0, 128) : null,
+      sdpMLineIndex: Number.isInteger(c.sdpMLineIndex) ? c.sdpMLineIndex : null,
+      usernameFragment: typeof c.usernameFragment === 'string' ? c.usernameFragment.slice(0, 128) : undefined,
+    } });
+  });
+  socket.on('call:reject', () => {
+    if (!tooMany(socket, 'ev', EVENT_RATE)) socket.to(code).emit('call:reject', { from: role });
+  });
+  socket.on('call:end', () => {
+    if (!tooMany(socket, 'ev', EVENT_RATE)) socket.to(code).emit('call:end', { from: role });
+  });
+
   socket.on('message', (m, reply) => {
     const ack = typeof reply === 'function' ? reply : undefined; // anything else must not be called
     const r = rooms.get(code);

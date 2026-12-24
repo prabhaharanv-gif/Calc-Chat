@@ -128,6 +128,23 @@ button { font: inherit; cursor: pointer; border: 0; color: inherit; }
 .chat .bar { border-bottom: 1px solid var(--border); }
 .chat .composer { border-top: 1px solid var(--border); }
 .chat .bar { justify-content: flex-start; }
+.call-launch { width: 36px; height: 36px; border-radius: 11px; }
+.call-launch:disabled { opacity: .4; cursor: default; }
+.call-screen { position: fixed; inset: 0; z-index: 80; background: #101014; color: #fff; display: flex; flex-direction: column; align-items: center; padding: max(18px, env(safe-area-inset-top)) 16px max(24px, env(safe-area-inset-bottom)); }
+.call-title { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 12px; }
+.call-title b { font-size: 1.2rem; }
+.call-title span { color: #c8c8ce; font-size: .9rem; }
+.call-stage { flex: 1; width: 100%; max-width: 760px; min-height: 200px; display: flex; align-items: center; justify-content: center; position: relative; overflow: hidden; border-radius: 22px; }
+.call-stage.has-video { background: #050507; }
+.call-remote-video { width: 100%; height: 100%; max-height: calc(100dvh - 190px); object-fit: contain; }
+.call-local-video { position: absolute; right: 12px; bottom: 12px; width: clamp(90px, 25vw, 170px); aspect-ratio: 3 / 4; object-fit: cover; background: #26262a; border: 1px solid rgba(255,255,255,.35); border-radius: 14px; }
+.call-avatar { width: 116px; height: 116px; display: grid; place-items: center; border-radius: 50%; background: #482434; color: #fff; font-size: 3rem; font-weight: 700; }
+.call-controls { display: flex; align-items: center; justify-content: center; gap: 18px; padding: 22px 12px max(18px, env(safe-area-inset-bottom)); }
+.call-control { width: 56px; height: 56px; display: grid; place-items: center; border-radius: 50%; background: #34343a; color: #fff; }
+.call-control.toggled { background: #56565d; }
+.call-control.accept { background: #24a148; transform: rotate(-135deg); }
+.call-control.reject { background: #e23d4f; transform: rotate(135deg); }
+.call-control:active { transform: scale(.95); }
 .msgs { flex: 1; overflow-y: auto; padding: 14px; display: flex; flex-direction: column; gap: 8px; }
 .empty { margin: auto; text-align: center; color: var(--muted); display: flex; flex-direction: column; gap: 8px; padding: 0 20px; }
 .empty b { color: var(--text); letter-spacing: .15em; }
