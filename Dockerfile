@@ -7,6 +7,8 @@ WORKDIR /web
 COPY client/package.json client/package-lock.json ./
 RUN npm ci
 COPY client/ ./
+ARG VITE_ICE_SERVERS="[]"
+ENV VITE_ICE_SERVERS=${VITE_ICE_SERVERS}
 RUN npm run build
 
 # 2) the server (the server looks for the web app in ../client/dist)

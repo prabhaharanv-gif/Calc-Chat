@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { io } from 'socket.io-client';
-import { SERVER, SOCKET_OPTS } from './config.js';
+import { SERVER, SOCKET_OPTS, ICE_SERVERS } from './config.js';
 import Icon from './Icon.jsx';
 import { deriveKey, encryptBytes, decryptBytes, encText, decText, safetyNumber } from './e2e.js';
 import { getIdentity } from './identity.js';
@@ -110,9 +110,7 @@ export default function Chat({ role, code, secret, name, hidden = false, onBack,
     setCallState({ state: 'idle' });
   };
   const makePeer = (stream) => {
-    const pc = new RTCPeerConnection({
-      iceServers: [{ urls: 'stun:stun.l.google.com:19302' }],
-    });
+    const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
     pcRef.current = pc;
     stream.getTracks().forEach((track) => pc.addTrack(track, stream));
     pc.onicecandidate = (event) => {
@@ -126,7 +124,10 @@ export default function Chat({ role, code, secret, name, hidden = false, onBack,
         callTimer.current = null;
         setCallState({ ...callRef.current, state: 'active' });
       }
-      else if (pc.connectionState === 'failed') finishCall(false);
+      else if (pc.connectionState === 'failed') {
+        finishCall(false);
+        setError('Call could not connect. Both devices need a stable internet connection.');
+      }
     };
     return pc;
   };
@@ -315,7 +316,13 @@ export default function Chat({ role, code, secret, name, hidden = false, onBack,
       s.on('message', (m) => enqueue(async () => {
         if (m.from !== role) showTyping(false);
         const o = await open(m, await waitKey());
-        setAll([...msgsRef.current, o]);
+        const pending = m.clientId && msgsRef.current.find((item) => item.clientId === m.clientId);
+        if (pending) {
+          if (o.url) URL.revokeObjectURL(o.url);
+          setAll(msgsRef.current.map((item) => item.clientId === m.clientId
+            ? { ...o, url: item.url, pending: false }
+            : item));
+        } else setAll([...msgsRef.current, o]);
       }));
       s.on('update', (u) => enqueue(async () => {
         const { payload, ...rest } = u;
@@ -496,17 +503,29 @@ export default function Chat({ role, code, secret, name, hidden = false, onBack,
     const payload = await encText(key, t);
     sock.current?.emit('message', { type: 'text', payload, replyTo: replyId });
   };
-  const transmitBlob = async (key, blob, type, extra, replyId) => {
-    const meta = await encText(key, JSON.stringify({ name: blob.name || '', mime: blob.type || '', ...extra }), { min: 256, max: 1900 });
-    const data = await encryptBytes(key, await blob.arrayBuffer(), { min: 4096, max: 26214400 - 64 });
+  const transmitBlob = async (key, blob, type, extra, replyId, clientId) => {
     transfer.current.uploads++;
-    return new Promise((resolve) => {
-      sock.current?.emit('message', { type, data, meta, replyTo: replyId }, (r) => {
-        transfer.current.uploads = Math.max(0, transfer.current.uploads - 1);
-        if (!r?.ok) alert('Could not send (max 25 MB).');
-        resolve();
+    try {
+      const meta = await encText(key, JSON.stringify({ name: blob.name || '', mime: blob.type || '', ...extra }), { min: 256, max: 1900 });
+      const data = await encryptBytes(key, await blob.arrayBuffer(), { min: 4096, max: 26214400 - 64 });
+      return await new Promise((resolve) => {
+        sock.current?.emit('message', { type, data, meta, replyTo: replyId, clientId }, (r) => {
+          transfer.current.uploads = Math.max(0, transfer.current.uploads - 1);
+          if (!r?.ok) {
+            const failed = msgsRef.current.find((m) => m.clientId === clientId);
+            if (failed) revoke([failed]);
+            setAll(msgsRef.current.filter((m) => m.clientId !== clientId));
+            alert(r?.error === 'size' ? 'Could not send: max file size is 25 MB.' : 'Could not send. Check the connection and try again.');
+          }
+          resolve();
+        });
       });
-    });
+    } catch (e) {
+      transfer.current.uploads = Math.max(0, transfer.current.uploads - 1);
+      const failed = clientId && msgsRef.current.find((m) => m.clientId === clientId);
+      if (failed) { revoke([failed]); setAll(msgsRef.current.filter((m) => m.clientId !== clientId)); }
+      throw e;
+    }
   };
 
   // The friend joined (key ready): send everything that was waiting, in order.
@@ -555,7 +574,13 @@ export default function Chat({ role, code, secret, name, hidden = false, onBack,
     const rid = replyTo?.id;
     setReplyTo(null);
     if (!key) { queueItem({ kind: 'blob', blob, type, extra, replyId: rid }); return; }
-    await transmitBlob(key, blob, type, extra, rid);
+    const clientId = crypto.randomUUID();
+    const local = {
+      id: `local-${clientId}`, clientId, from: role, type, time: Date.now(),
+      name: blob.name || '', duration: extra.duration, url: URL.createObjectURL(blob), pending: true,
+    };
+    setAll([...msgsRef.current, local]);
+    await transmitBlob(key, blob, type, extra, rid, clientId);
   };
 
   const onPick = async (e) => {
@@ -691,8 +716,8 @@ export default function Chat({ role, code, secret, name, hidden = false, onBack,
           <button className="talk-btn" onClick={requestTalk} aria-label="Tell your friend you want to talk" title="Ask to talk">
             <Icon name="message" size={17} /><span>Talk</span>
           </button>
-          <button className="iconbtn call-launch" onClick={() => startCall(false)} disabled={!ready || status !== 'online' || call.state !== 'idle'} aria-label="Start voice call" title="Voice call"><Icon name="phone" size={19} /></button>
-          <button className="iconbtn call-launch" onClick={() => startCall(true)} disabled={!ready || status !== 'online' || call.state !== 'idle'} aria-label="Start video call" title="Video call"><Icon name="video" size={19} /></button>
+          <button className="iconbtn call-launch" onClick={() => startCall(false)} disabled={!ready || status !== 'online' || !peerOnline || call.state !== 'idle'} aria-label="Start voice call" title={peerOnline ? 'Voice call' : 'Friend must be in the chat to call'}><Icon name="phone" size={19} /></button>
+          <button className="iconbtn call-launch" onClick={() => startCall(true)} disabled={!ready || status !== 'online' || !peerOnline || call.state !== 'idle'} aria-label="Start video call" title={peerOnline ? 'Video call' : 'Friend must be in the chat to call'}><Icon name="video" size={19} /></button>
           <button className="iconbtn" onClick={onTheme} aria-label="Switch theme"><Icon name={theme === 'dark' ? 'sun' : 'moon'} /></button>
           <button className="iconbtn" onClick={clearChat} aria-label="Clear chat for both"><Icon name="trash" /></button>
           <button className="iconbtn" onClick={onLock} aria-label="Lock"><Icon name="lock" /></button>
@@ -704,8 +729,8 @@ export default function Chat({ role, code, secret, name, hidden = false, onBack,
           <button className="chat-menu-backdrop" aria-label="Close menu" onClick={() => setHeaderMenu(false)} />
           <div className="chat-more-menu" role="menu">
             <button className="chat-menu-item" role="menuitem" onClick={() => { setHeaderMenu(false); requestTalk(); }}><Icon name="message" size={18} />Ask to talk</button>
-            <button className="chat-menu-item" role="menuitem" disabled={!ready || status !== 'online' || call.state !== 'idle'} onClick={() => { setHeaderMenu(false); startCall(false); }}><Icon name="phone" size={18} />Voice call</button>
-            <button className="chat-menu-item" role="menuitem" disabled={!ready || status !== 'online' || call.state !== 'idle'} onClick={() => { setHeaderMenu(false); startCall(true); }}><Icon name="video" size={18} />Video call</button>
+            <button className="chat-menu-item" role="menuitem" disabled={!ready || status !== 'online' || !peerOnline || call.state !== 'idle'} onClick={() => { setHeaderMenu(false); startCall(false); }}><Icon name="phone" size={18} />Voice call</button>
+            <button className="chat-menu-item" role="menuitem" disabled={!ready || status !== 'online' || !peerOnline || call.state !== 'idle'} onClick={() => { setHeaderMenu(false); startCall(true); }}><Icon name="video" size={18} />Video call</button>
             <button className="chat-menu-item" role="menuitem" onClick={() => { setHeaderMenu(false); onTheme(); }}><Icon name={theme === 'dark' ? 'sun' : 'moon'} size={18} />Switch theme</button>
             <button className="chat-menu-item" role="menuitem" onClick={() => { setHeaderMenu(false); clearChat(); }}><Icon name="trash" size={18} />Clear chat for both</button>
             <button className="chat-menu-item" role="menuitem" onClick={() => { setHeaderMenu(false); onLock(); }}><Icon name="lock" size={18} />Lock</button>
@@ -784,6 +809,7 @@ export default function Chat({ role, code, secret, name, hidden = false, onBack,
                 </div>
               )}
               {m.type !== 'text' && timeEl}
+              {m.pending && <div className="time">Sending…</div>}
             </div>
           );
         })}

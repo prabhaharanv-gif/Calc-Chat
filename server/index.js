@@ -373,6 +373,7 @@ io.on('connection', (socket) => {
     if (!r.messages.length) r.messageExpiresAt = now + MSG_TTL;
     msg.expiresAt = r.messageExpiresAt;
     if (typeof m.replyTo === 'string' && r.messages.some((x) => x.id === m.replyTo)) msg.replyTo = m.replyTo;
+    if (typeof m.clientId === 'string' && /^[a-f0-9-]{36}$/i.test(m.clientId)) msg.clientId = m.clientId;
     r.messages.push(msg);
     r.touched = now;
     let bytes = r.messages.reduce((n, x) => n + (x.data?.length || 0), 0);
