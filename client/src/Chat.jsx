@@ -74,6 +74,7 @@ export default function Chat({ role, code, secret, name, hidden = false, onBack,
   const [menu, setMenu] = useState(null); // message whose action dropdown is open
   const [menuPos, setMenuPos] = useState(null); // bubble rectangle the dropdown hangs from
   const [picker, setPicker] = useState(null); // message being reacted to with any emoji
+  const [emojiOpen, setEmojiOpen] = useState(false);
   const [zoom, setZoom] = useState(null); // photo shown full screen (in-memory URL)
   const [pickedMedia, setPickedMedia] = useState(null); // selected locally; sent only after the user taps Send
   const [call, setCall] = useState({ state: 'idle' });
@@ -711,8 +712,23 @@ export default function Chat({ role, code, secret, name, hidden = false, onBack,
     e.currentTarget.form?.requestSubmit();
   };
 
+  const insertEmoji = (emoji) => {
+    const input = inputRef.current;
+    const start = input?.selectionStart ?? text.length;
+    const end = input?.selectionEnd ?? start;
+    const next = `${text.slice(0, start)}${emoji}${text.slice(end)}`;
+    setText(next);
+    setEmojiOpen(false);
+    if (!hidden && !editing) typing.input(next);
+    requestAnimationFrame(() => {
+      input?.focus();
+      input?.setSelectionRange(start + emoji.length, start + emoji.length);
+    });
+  };
+
   useBack(() => {
     if (picker) setPicker(null);
+    else if (emojiOpen) setEmojiOpen(false);
     else if (menu) setMenu(null);
     else if (headerMenu) setHeaderMenu(false);
     else if (info) setInfo(false);
@@ -876,6 +892,7 @@ export default function Chat({ role, code, secret, name, hidden = false, onBack,
           <Icon name="clip" size={20} />
           <input type="file" accept="image/*,.gif,video/*,audio/*,*/*" onChange={onPick} hidden />
         </label>
+        <button type="button" className="icon emoji-trigger" onMouseDown={(e) => e.preventDefault()} onClick={() => setEmojiOpen(true)} disabled={recording} aria-label="Choose emoji" title="Emoji">😊</button>
         <textarea ref={inputRef} rows={1} value={text} onKeyDown={onKeyDown} onChange={(e) => { setText(e.target.value); if (!hidden && !editing) typing.input(e.target.value); }}
           disabled={recording}
           placeholder={recording ? '● Recording... tap mic to send' : 'Type a message'} />
@@ -887,6 +904,7 @@ export default function Chat({ role, code, secret, name, hidden = false, onBack,
         )}
       </form>
 
+      {emojiOpen && <EmojiPicker current="" onClose={() => setEmojiOpen(false)} onPick={insertEmoji} />}
       {zoom && <ImageViewer src={zoom} onClose={() => setZoom(null)} />}
 
       {call.state !== 'idle' && (
