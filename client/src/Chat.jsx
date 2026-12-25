@@ -624,13 +624,42 @@ export default function Chat({ role, code, secret, name, hidden = false, onBack,
       return alert('Voice messages need HTTPS or the Android app.');
     }
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      const mr = new MediaRecorder(stream);
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: { autoGainControl: true, noiseSuppression: true, echoCancellation: true },
+      });
+      let recorderStream = stream;
+      let audioContext = null;
+      try {
+        const AudioContext = window.AudioContext || window.webkitAudioContext;
+        if (AudioContext) {
+          audioContext = new AudioContext();
+          await audioContext.resume();
+          const source = audioContext.createMediaStreamSource(stream);
+          const compressor = audioContext.createDynamicsCompressor();
+          compressor.threshold.value = -26;
+          compressor.knee.value = 18;
+          compressor.ratio.value = 4;
+          compressor.attack.value = 0.01;
+          compressor.release.value = 0.2;
+          const gain = audioContext.createGain();
+          gain.gain.value = 1.35;
+          const destination = audioContext.createMediaStreamDestination();
+          source.connect(compressor).connect(gain).connect(destination);
+          recorderStream = destination.stream;
+        }
+      } catch {
+        await audioContext?.close().catch(() => {});
+        audioContext = null;
+        recorderStream = stream;
+      }
+      const mr = new MediaRecorder(recorderStream);
       const chunks = [];
       const t0 = Date.now();
       mr.ondataavailable = (e) => e.data.size && chunks.push(e.data);
       mr.onstop = () => {
         stream.getTracks().forEach((t) => t.stop());
+        recorderStream.getTracks().forEach((t) => t.stop());
+        audioContext?.close().catch(() => {});
         recRef.current = null;
         setRecording(false);
         const blob = new Blob(chunks, { type: mr.mimeType || 'audio/webm' });
