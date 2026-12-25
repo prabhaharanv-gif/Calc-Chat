@@ -426,6 +426,7 @@ button { font: inherit; cursor: pointer; border: 0; color: inherit; }
 .hm-toast { position: absolute; z-index: 9; top: 74px; left: 50%; transform: translateX(-50%); padding: 9px 16px; border-radius: 999px; font-size: .82rem; font-weight: 600; max-width: 86%; text-align: center;
   background: rgba(20,20,24,.92); color: #fff; box-shadow: 0 10px 30px -10px rgba(0,0,0,.5); animation: rise .25s ease both; }
 .hm-toast.err { background: #b3261e; }
+.talk-toast { position: fixed; z-index: 20; top: 88px; left: 50%; transform: translateX(-50%); padding: 10px 16px; border-radius: 999px; max-width: 86vw; text-align: center; font-size: .86rem; font-weight: 600; color: #fff; background: rgba(20,20,24,.94); box-shadow: 0 10px 30px -10px rgba(0,0,0,.5); animation: rise .25s ease both; }
 .hm-switch { position: relative; width: 48px; height: 28px; border-radius: 999px; background: var(--surface2); border: 1px solid var(--glass-b); flex: none; transition: background .2s; }
 .hm-switch::after { content: ''; position: absolute; top: 2px; left: 2px; width: 22px; height: 22px; border-radius: 50%; background: #fff; box-shadow: 0 2px 6px rgba(0,0,0,.3); transition: transform .2s; }
 .hm-switch.on { background: var(--accent); border-color: transparent; }

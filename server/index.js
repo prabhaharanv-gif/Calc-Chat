@@ -70,8 +70,9 @@ function clearExpiredMessages(code, room, now = Date.now()) {
 }
 
 function relayTalk(socket, code, role) {
-  if (tooMany(socket, 'ev', EVENT_RATE)) return;
+  if (tooMany(socket, 'ev', EVENT_RATE)) return false;
   io.to(code).to(`${code}:inbox`).emit('talk', { from: role, time: Date.now() });
+  return true;
 }
 
 const app = express();
@@ -340,7 +341,10 @@ io.on('connection', (socket) => {
     if (last) socket.emit('ping', { from: last.from, name: room.names[last.from], time: last.time, replay: true });
     presenceState(code).then((s) => { if (s) socket.emit('presence', { owner: s.owner, guest: s.guest }); });
     markDelivered(code, role);
-    socket.on('talk', () => relayTalk(socket, code, role));
+    socket.on('talk', (ack) => {
+      const sent = relayTalk(socket, code, role);
+      if (typeof ack === 'function') ack({ ok: sent });
+    });
     return;
   }
   socket.join(code);
@@ -350,7 +354,10 @@ io.on('connection', (socket) => {
 
   // "Are you still there?" - the app asks after coming back to the screen, to spot a dead connection quickly.
   socket.on('hb', (ack) => { if (!tooMany(socket, 'ev', EVENT_RATE) && typeof ack === 'function') ack(); });
-  socket.on('talk', () => relayTalk(socket, code, role));
+  socket.on('talk', (ack) => {
+    const sent = relayTalk(socket, code, role);
+    if (typeof ack === 'function') ack({ ok: sent });
+  });
 
   // Agora carries encrypted voice/video; this socket only announces and accepts a private call.
   socket.on('call:offer', (p) => {

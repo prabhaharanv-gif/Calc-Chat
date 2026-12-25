@@ -87,7 +87,9 @@ export default function Chat({ role, code, secret, name, hidden = false, onBack,
   const [replyTo, setReplyTo] = useState(null);
   const [editing, setEditing] = useState(null);
   const [flash, setFlash] = useState(null);
+  const [talkToast, setTalkToast] = useState('');
   const sock = useRef(null);
+  const talkToastTimer = useRef(null);
   const callRef = useRef({ state: 'idle' });
   const rtcClientRef = useRef(null);
   const localTracksRef = useRef([]);
@@ -675,8 +677,14 @@ export default function Chat({ role, code, secret, name, hidden = false, onBack,
     if (confirm('Clear this chat for both people?')) sock.current?.emit('clear');
   };
   const requestTalk = () => {
-    if (sock.current?.connected) sock.current.emit('talk');
-    else setError('Connecting...');
+    const socket = sock.current;
+    if (!socket?.connected) { setError('Connecting...'); return; }
+    socket.timeout(5000).emit('talk', (err, result) => {
+      if (err || !result?.ok) { setError('Could not send the talk notification. Try again.'); return; }
+      setTalkToast('The Kucoo is calling now');
+      clearTimeout(talkToastTimer.current);
+      talkToastTimer.current = setTimeout(() => setTalkToast(''), 3000);
+    });
   };
 
   // ---- message actions ----
@@ -800,6 +808,8 @@ export default function Chat({ role, code, secret, name, hidden = false, onBack,
           </div>
         </>}
       </header>
+
+      {talkToast && <div className="talk-toast" role="status">{talkToast}</div>}
 
       {reminder && msgs.length > 0 && (
         <div className="remindwrap">
