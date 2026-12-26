@@ -289,6 +289,10 @@ export default function Home({ profile, update, onLock, theme, onTheme, activeRo
           </div>
         )}
         <div className="row">
+          {tab === 'chat' && <>
+            <button className="hm-head-pill" onClick={create} title="Create a chat"><Icon name="plus" size={15} /><span>Create</span></button>
+            <button className="hm-head-pill secondary" onClick={() => setTab('join')} title="Join a chat"><Icon name="user" size={15} /><span>Join</span></button>
+          </>}
           <button className="iconbtn glass" onClick={onTheme} aria-label="Switch theme">
             <Icon name={theme === 'dark' ? 'sun' : 'moon'} />
           </button>
@@ -301,19 +305,6 @@ export default function Home({ profile, update, onLock, theme, onTheme, activeRo
         <div className={`hm-stack ${tab === 'settings' ? 'set' : ''}`} key={tab}>
           {tab === 'chat' && (
             <>
-              <div className="hm-start">
-                <button className="hm-opt main" onClick={create}>
-                  <span className="hm-opt-i"><Icon name="plus" size={24} /></span>
-                  <b>Create a chat</b>
-                  <small>{currentOwn ? 'Show your code' : 'Get a new code to share'}</small>
-                </button>
-                <button className="hm-opt" onClick={() => setTab('join')}>
-                  <span className="hm-opt-i"><Icon name="user" size={24} /></span>
-                  <b>Join a chat</b>
-                  <small>{guests.length ? 'Join another chat' : "Enter a friend's code"}</small>
-                </button>
-              </div>
-
               {chatRows.length > 0 && <div className="hm-sec hm-chatlist-heading">Chats <span>{chatRows.length}</span></div>}
               <div className="hm-chatlist">
               {chatRows.map(({ key, role, code, act, label }) => {
