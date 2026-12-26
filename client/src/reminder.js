@@ -25,6 +25,7 @@ export function createReminder() {
     if (!minutes) return null;
     // "this chat" only when everything in it goes at about the same time (within 2 minutes)
     const all = alive.every((m) => m.expiresAt - cycle.at <= 2 * MIN);
-    return `${all ? 'This chat' : 'Older messages'} will be cleared automatically in ${minutes} ${minutes === 1 ? 'min' : 'mins'}`;
+    const subject = all ? 'All chat messages' : 'Older messages';
+    return `${subject} will be auto-deleted in ${minutes} ${minutes === 1 ? 'minute' : 'minutes'}`;
   };
 }

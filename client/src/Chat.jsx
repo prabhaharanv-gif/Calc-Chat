@@ -455,7 +455,7 @@ export default function Chat({ role, code, secret, name, hidden = false, onBack,
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [code, secret, role]);
 
-  // Two reminders before messages reach their time limit; each stays for 8 seconds or until tapped.
+  // Two reminders before messages reach their time limit; each stays for 2 seconds or until tapped.
   useEffect(() => {
     const look = () => {
       if (document.visibilityState === 'hidden') return; // keep it for when the screen is looked at again
@@ -468,7 +468,7 @@ export default function Chat({ role, code, secret, name, hidden = false, onBack,
   }, [remind, msgs.length]);
   useEffect(() => {
     if (!reminder) return undefined;
-    const t = setTimeout(() => setReminder(''), 8000);
+    const t = setTimeout(() => setReminder(''), 2000);
     return () => clearTimeout(t);
   }, [reminder]);
 
