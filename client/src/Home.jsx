@@ -339,7 +339,7 @@ export default function Home({ profile, update, onLock, theme, onTheme, activeRo
                         <span className={`hm-av ${visible ? 'on' : ''}`}>{(chatName(key)[0] || '?').toUpperCase()}</span>
                         <span className="grow">
                           <small className="hm-chat-preview">
-                            {lastPreviews[key]?.mine && <span className={`hm-preview-ticks ${lastPreviews[key].read ? 'read' : ''}`} aria-label={lastPreviews[key].read ? 'Read' : lastPreviews[key].delivered ? 'Delivered' : 'Sent'}>✓✓</span>}
+                            {lastPreviews[key]?.mine && <span className={`hm-preview-ticks ${lastPreviews[key].read ? 'read' : ''}`} aria-label={lastPreviews[key].read ? 'Read' : lastPreviews[key].delivered ? 'Delivered' : 'Sent'}>{lastPreviews[key].delivered || lastPreviews[key].read ? '✓✓' : '✓'}</span>}
                             <span>{lastPreviews[key]?.text || 'No messages yet'}</span>
                           </small>
                         </span>
