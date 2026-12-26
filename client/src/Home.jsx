@@ -337,7 +337,11 @@ export default function Home({ profile, update, onLock, theme, onTheme, activeRo
                     ) : (
                       <button className="hm-chat-main" onClick={() => setView(key)}>
                         <span className={`hm-av ${visible ? 'on' : ''}`}>{(chatName(key)[0] || '?').toUpperCase()}</span>
-                        <span className="grow">
+                        <span className="hm-chatlist-info">
+                          <span className="hm-chatlist-top">
+                            <b>{chatName(key)}</b>
+                            {lastPreviews[key]?.time ? <time>{new Date(lastPreviews[key].time).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</time> : null}
+                          </span>
                           <small className="hm-chat-preview">
                             {lastPreviews[key]?.mine && <span className={`hm-preview-ticks ${lastPreviews[key].read ? 'read' : ''}`} aria-label={lastPreviews[key].read ? 'Read' : lastPreviews[key].delivered ? 'Delivered' : 'Sent'}>{lastPreviews[key].delivered || lastPreviews[key].read ? '✓✓' : '✓'}</span>}
                             <span>{lastPreviews[key]?.text || 'No messages yet'}</span>
@@ -346,7 +350,6 @@ export default function Home({ profile, update, onLock, theme, onTheme, activeRo
                       </button>
                     )}
                     <div className="hm-chatlist-side">
-                      <span className="hm-chat-kind" title={chatName(key)}>{chatName(key)}</span>
                       <button className="hm-chat-more" aria-label={`Options for ${chatName(key)}`} aria-expanded={chatMenu === key}
                         onClick={() => setChatMenu((open) => open === key ? null : key)}><Icon name="more" size={19} /></button>
                     </div>
