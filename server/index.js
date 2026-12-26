@@ -382,6 +382,19 @@ io.on('connection', (socket) => {
   socket.on('call:end', () => {
     if (!tooMany(socket, 'ev', EVENT_RATE)) socket.to(code).emit('call:end', { from: role });
   });
+  // Let one participant switch the other device back to the app's game home screen.
+  socket.on('game:mode', (ack) => {
+    if (tooMany(socket, 'ev', EVENT_RATE)) return ack?.({ ok: false, error: 'rate' });
+    const targetRole = role === 'owner' ? 'guest' : 'owner';
+    const inChat = io.sockets.adapter.rooms.get(code) || [];
+    const inInbox = io.sockets.adapter.rooms.get(`${code}:inbox`) || [];
+    const targetConnected = [...inChat, ...inInbox].some((id) => io.sockets.sockets.get(id)?.data?.role === targetRole);
+    if (!targetConnected) return ack?.({ ok: false, error: 'offline' });
+    const packet = { from: role };
+    socket.to(code).emit('game:mode', packet);
+    io.to(`${code}:inbox`).emit('game:mode', packet);
+    ack?.({ ok: true });
+  });
 
   socket.on('message', (m, reply) => {
     const ack = typeof reply === 'function' ? reply : undefined; // anything else must not be called

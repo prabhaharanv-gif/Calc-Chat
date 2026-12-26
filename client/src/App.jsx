@@ -100,7 +100,8 @@ export default function App() {
       talkAudio.current.play().catch(() => {}); // browser policy may require a previous tap in this tab
     } catch { /* audio is optional if this browser cannot play it */ }
   }, []);
-  useInbox(profile, !!profile.passHash, onPing, onFriend, onClosed, onTalk, onReceipt);
+  const onRemoteGameMode = useCallback(() => setUnlocked(false), []);
+  useInbox(profile, !!profile.passHash, onPing, onFriend, onClosed, onTalk, onReceipt, onRemoteGameMode);
 
   // Android: keep the background watcher running so a generic game notification can appear while the app is closed.
   const notifyOn = profile.notify !== false;

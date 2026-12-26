@@ -8,7 +8,7 @@ import { joinedChats, ownedChats } from './storage.js';
 
 // Keeps one light "inbox" connection per chat room (own code + joined code) while the app is open,
 // even when it is locked. Message previews arrive as ciphertext and are decrypted on this device.
-export function useInbox(profile, armed, onPing, onFriend, onClosed, onTalk, onReceipt) {
+export function useInbox(profile, armed, onPing, onFriend, onClosed, onTalk, onReceipt, onRemoteGameMode) {
   const cb = useRef(onPing);
   cb.current = onPing;
   const fcb = useRef(onFriend);
@@ -19,6 +19,8 @@ export function useInbox(profile, armed, onPing, onFriend, onClosed, onTalk, onR
   tcb.current = onTalk;
   const rcb = useRef(onReceipt);
   rcb.current = onReceipt;
+  const gcb = useRef(onRemoteGameMode);
+  gcb.current = onRemoteGameMode;
   const guests = joinedChats(profile);
   const owners = ownedChats(profile);
   const guestKey = guests.map((x) => `${x.code}:${x.secret}`).join('|');
@@ -49,6 +51,7 @@ export function useInbox(profile, armed, onPing, onFriend, onClosed, onTalk, onR
         s.on('disconnect', () => fcb.current?.(r.key, false));
         s.on('closed', () => { if (r.role === 'guest') ccb.current?.(r.code); }); // the owner deleted the chat
         s.on('talk', (p) => { if (p?.from !== r.role) tcb.current?.({ role: r.key, time: p?.time }); });
+        s.on('game:mode', (p) => { if (p?.from !== r.role) gcb.current?.(r.key); });
         s.on('connect_error', async (e) => {
           if (e.message === 'no_room' && r.role === 'owner') {
             alive.retry((await rehostOwner({ code: r.code, secret: r.secret, pub: id?.pubJson })) ? 500 : 5000);

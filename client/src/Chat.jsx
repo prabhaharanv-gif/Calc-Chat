@@ -728,6 +728,20 @@ export default function Chat({ role, code, secret, name, hidden = false, onBack,
       talkToastTimer.current = setTimeout(() => setTalkToast(''), 3000);
     });
   };
+  const switchFriendToGameMode = () => {
+    const socket = sock.current;
+    setHeaderMenu(false);
+    if (!socket?.connected) { setError('Connecting...'); return; }
+    socket.timeout(5000).emit('game:mode', (err, result) => {
+      if (err || !result?.ok) {
+        setError(result?.error === 'offline' ? 'Your friend needs to open the app to switch to Game mode.' : 'Could not switch your friend to Game mode. Try again.');
+        return;
+      }
+      setTalkToast(`${peerName}'s app switched to Game mode`);
+      clearTimeout(talkToastTimer.current);
+      talkToastTimer.current = setTimeout(() => setTalkToast(''), 3000);
+    });
+  };
 
   // ---- message actions ----
   const react = (id, emoji) => sock.current?.emit('react', { id, emoji });
@@ -852,6 +866,7 @@ export default function Chat({ role, code, secret, name, hidden = false, onBack,
             <button className="chat-menu-item" role="menuitem" onClick={() => { setHeaderMenu(false); requestTalk(); }}><Icon name="message" size={18} />Ask to talk</button>
             <button className="chat-menu-item" role="menuitem" disabled={!ready || status !== 'online' || !peerOnline || call.state !== 'idle'} onClick={() => { setHeaderMenu(false); startCall(false); }}><Icon name="phone" size={18} />Voice call</button>
             <button className="chat-menu-item" role="menuitem" disabled={!ready || status !== 'online' || !peerOnline || call.state !== 'idle'} onClick={() => { setHeaderMenu(false); startCall(true); }}><Icon name="video" size={18} />Video call</button>
+            <button className="chat-menu-item" role="menuitem" disabled={status !== 'online'} onClick={switchFriendToGameMode}><Icon name="grid" size={18} />Switch friend to Game mode</button>
           </div>
         </>}
       </header>
