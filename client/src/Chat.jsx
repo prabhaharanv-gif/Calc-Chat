@@ -255,7 +255,7 @@ export default function Chat({ role, code, secret, name, hidden = false, onBack,
     if (!msgs.length) return;
     const latest = msgs.reduce((a, b) => (b.time || 0) >= (a.time || 0) ? b : a);
     const text = latest.failed ? 'Message' : latest.type === 'text' ? latest.text : LABELS[latest.type] || 'Message';
-    onPreview?.({ id: latest.id || latest.clientId || latest.time, text, mine: latest.from === role, delivered: !!latest.delivered, read: !!latest.read });
+    onPreview?.({ id: latest.id || latest.clientId || latest.time, time: latest.time || 0, text, mine: latest.from === role, delivered: !!latest.delivered, read: !!latest.read });
   }, [msgs, role, onPreview]);
 
   useEffect(() => {

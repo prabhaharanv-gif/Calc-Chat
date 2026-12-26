@@ -202,7 +202,7 @@ function markDelivered(code, forRole) {
   for (const m of room.messages) {
     if (m.from !== forRole && !m.delivered) { m.delivered = true; ids.push(m.id); }
   }
-  if (ids.length) io.to(code).emit('receipt', { ids, state: 'delivered' });
+  if (ids.length) io.to(code).to(`${code}:inbox`).emit('receipt', { ids, state: 'delivered' });
 }
 
 // Owner registers (or re-registers after a server restart) their room.
@@ -338,7 +338,10 @@ io.on('connection', (socket) => {
     socket.join(`${code}:inbox`);
     // A device that just connected learns about the newest message from the other person (for the "unread" signal).
     const last = [...room.messages].reverse().find((m) => m.from !== role && m.expiresAt > Date.now());
-    if (last) socket.emit('ping', { from: last.from, name: room.names[last.from], time: last.time, replay: true });
+    if (last) socket.emit('ping', {
+      from: last.from, name: room.names[last.from], time: last.time, replay: true,
+      id: last.id, type: last.type, payload: last.payload, pub: room.pubs[last.from], delivered: last.delivered, read: last.read,
+    });
     presenceState(code).then((s) => { if (s) socket.emit('presence', { owner: s.owner, guest: s.guest }); });
     markDelivered(code, role);
     socket.on('talk', (ack) => {
@@ -408,7 +411,10 @@ io.on('connection', (socket) => {
     io.to(code).emit('message', msg);
     trimMedia();
     // Tiny notification ping for devices that are not inside the chat (no message content).
-    io.to(`${code}:inbox`).emit('ping', { from: role, name: r.names[role], time: now });
+    io.to(`${code}:inbox`).emit('ping', {
+      from: role, name: r.names[role], time: now, id: msg.id, type: msg.type,
+      payload: msg.payload, pub: r.pubs[role], delivered: msg.delivered, read: msg.read,
+    });
     ack?.({ ok: true });
     // Is the other person's device connected (chat screen or inbox)? Then the message is delivered right away.
     Promise.all([io.in(code).fetchSockets(), io.in(`${code}:inbox`).fetchSockets()]).then(([a, b]) => {
@@ -434,7 +440,7 @@ io.on('connection', (socket) => {
     for (const m of r.messages) {
       if (want.has(m.id) && m.from !== role && !m.read) { m.read = true; m.delivered = true; done.push(m.id); }
     }
-    if (done.length) io.to(code).emit('receipt', { ids: done, state: 'read' });
+    if (done.length) io.to(code).to(`${code}:inbox`).emit('receipt', { ids: done, state: 'read' });
   });
 
   // The client's encrypted display name. Stored as opaque bytes and handed to the other person.

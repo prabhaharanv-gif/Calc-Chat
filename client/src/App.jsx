@@ -7,6 +7,7 @@ import { verifyPin } from './pinhash.js';
 import { joinedChats, load, ownedChats, save } from './storage.js';
 import { useScreenGuard } from './useScreenGuard.js';
 import { useInbox } from './useInbox.js';
+import { deriveKey, decText } from './e2e.js';
 import Icon from './Icon.jsx';
 import { OnlineContext } from './OnlineContext.js';
 import { SERVER } from './config.js';
@@ -20,6 +21,7 @@ export default function App() {
   const [profile, setProfile] = useState(load);
   const [unlocked, setUnlocked] = useState(false);
   const [pings, setPings] = useState({}); // time of the newest message from the friend, per chat
+  const [inboxPreviews, setInboxPreviews] = useState({}); // decrypted latest-message previews, held in RAM only
   const owners = ownedChats(profile);
   const guests = joinedChats(profile);
   const ownerKey = owners.map((x) => `${x.code}:${x.secret}`).join('|');
@@ -42,8 +44,44 @@ export default function App() {
   // The inbox keeps listening (even before unlock). When a friend's message is newer than the last one
   // you opened, the front screen shows a green title. Content is never involved.
   // Only the title colour changes: no banner or any other notification.
-  const onPing = useCallback(({ role, time }) => {
+  const onPing = useCallback(async ({ role, time, type, payload, pub, id, delivered, read }) => {
     setPings((p) => ({ ...p, [role]: Math.max(p[role] || 0, time || Date.now()) }));
+    if (!type) return;
+    const textByType = { image: 'Photo', video: 'Video', audio: 'Voice message', file: 'File' };
+    let text = textByType[type] || 'Message';
+    if (type === 'text' && payload && pub) {
+      try {
+        const [kind, code] = role.split(':');
+        const rooms = kind === 'owner' ? ownedChats(load()) : joinedChats(load());
+        const room = rooms.find((item) => item.code === code);
+        const identity = await getIdentity();
+        if (!room || !identity?.privJwk) return;
+        text = await decText(await deriveKey(identity.privJwk, pub, room.code), payload);
+      } catch { text = 'Message'; }
+    }
+    const item = { id: id || time, time: time || 0, text, mine: false, delivered: !!delivered, read: !!read };
+    setInboxPreviews((current) => {
+      const old = current[role];
+      if (old && ((old.time || 0) > item.time || (old.id === item.id && old.text === item.text && old.delivered === item.delivered && old.read === item.read))) return current;
+      return { ...current, [role]: item };
+    });
+  }, []);
+  const onReceipt = useCallback(({ role, ids, state }) => {
+    setInboxPreviews((current) => {
+      const item = current[role];
+      if (!item || !ids?.includes(item.id)) return current;
+      const read = state === 'read' || item.read;
+      if (item.delivered && item.read === read) return current;
+      return { ...current, [role]: { ...item, delivered: true, read } };
+    });
+  }, []);
+  const onPreviewChange = useCallback((role, item) => {
+    setInboxPreviews((current) => {
+      const old = current[role];
+      if (!item) { if (!old) return current; const next = { ...current }; delete next[role]; return next; }
+      if (old && ((old.time || 0) > (item.time || 0) || (old.id === item.id && old.text === item.text && old.delivered === item.delivered && old.read === item.read))) return current;
+      return { ...current, [role]: item };
+    });
   }, []);
   const [friendOn, setFriendOn] = useState({ owner: false, guest: false }); // is the friend inside the chat right now?
   const [chatOpen, setChatOpen] = useState(false); // the chat box itself is on screen (no Online button there)
@@ -62,7 +100,7 @@ export default function App() {
       talkAudio.current.play().catch(() => {}); // browser policy may require a previous tap in this tab
     } catch { /* audio is optional if this browser cannot play it */ }
   }, []);
-  useInbox(profile, !!profile.passHash, onPing, onFriend, onClosed, onTalk);
+  useInbox(profile, !!profile.passHash, onPing, onFriend, onClosed, onTalk, onReceipt);
 
   // Android: keep the background watcher running so a generic game notification can appear while the app is closed.
   const notifyOn = profile.notify !== false;
@@ -152,7 +190,8 @@ export default function App() {
     screen = (
       <div className="homein">
         <Home profile={profile} update={update} onLock={() => setUnlocked(false)} theme={theme} onTheme={toggleTheme}
-          activeRoom={activeRoom} onSeen={markSeen} onClosed={onClosed} onView={(v) => setChatOpen(!!v)} />
+          activeRoom={activeRoom} onSeen={markSeen} onClosed={onClosed} onView={(v) => setChatOpen(!!v)}
+          inboxPreviews={inboxPreviews} onPreviewChange={onPreviewChange} />
       </div>
     );
   }

@@ -7,8 +7,8 @@ import { keepAlive } from './keepalive.js';
 import { joinedChats, ownedChats } from './storage.js';
 
 // Keeps one light "inbox" connection per chat room (own code + joined code) while the app is open,
-// even when it is locked. The server sends only a tiny ping ("someone sent a message"), never content.
-export function useInbox(profile, armed, onPing, onFriend, onClosed, onTalk) {
+// even when it is locked. Message previews arrive as ciphertext and are decrypted on this device.
+export function useInbox(profile, armed, onPing, onFriend, onClosed, onTalk, onReceipt) {
   const cb = useRef(onPing);
   cb.current = onPing;
   const fcb = useRef(onFriend);
@@ -17,6 +17,8 @@ export function useInbox(profile, armed, onPing, onFriend, onClosed, onTalk) {
   ccb.current = onClosed;
   const tcb = useRef(onTalk);
   tcb.current = onTalk;
+  const rcb = useRef(onReceipt);
+  rcb.current = onReceipt;
   const guests = joinedChats(profile);
   const owners = ownedChats(profile);
   const guestKey = guests.map((x) => `${x.code}:${x.secret}`).join('|');
@@ -40,9 +42,8 @@ export function useInbox(profile, armed, onPing, onFriend, onClosed, onTalk) {
         });
         const alive = keepAlive(s);
         keepers.push(alive);
-        s.on('ping', (p) => {
-          if (p?.from !== r.role) cb.current({ role: r.key, name: p?.name, time: p?.time, replay: p?.replay === true });
-        });
+        s.on('ping', (p) => { if (p?.from !== r.role) cb.current({ ...p, role: r.key }); });
+        s.on('receipt', (p) => rcb.current?.({ ...p, role: r.key }));
         // Is the friend inside this chat right now? (owner room -> the guest, joined room -> the owner)
         s.on('presence', (p) => fcb.current?.(r.key, !!(r.role === 'owner' ? p?.guest : p?.owner)));
         s.on('disconnect', () => fcb.current?.(r.key, false));

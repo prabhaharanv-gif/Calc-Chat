@@ -38,7 +38,7 @@ function Tiles({ code, small }) {
   );
 }
 
-export default function Home({ profile, update, onLock, theme, onTheme, activeRoom, onSeen, onView, onClosed }) {
+export default function Home({ profile, update, onLock, theme, onTheme, activeRoom, onSeen, onView, onClosed, inboxPreviews, onPreviewChange }) {
   const [view, setView] = useState(null); // null | 'owner' | 'guest'
   const [tab, setTab] = useState(profile.name ? 'chat' : 'settings');
   const [joinInput, setJoinInput] = useState('');
@@ -58,10 +58,17 @@ export default function Home({ profile, update, onLock, theme, onTheme, activeRo
   const updatePreview = useCallback((key, item) => {
     setLastPreviews((current) => {
       const before = current[key];
-      if (before && before.id === item.id && before.text === item.text && before.delivered === item.delivered && before.read === item.read) return current;
+      if (item && before && (before.time || 0) > (item.time || 0)) return current;
+      if (before && item && before.id === item.id && before.text === item.text && before.delivered === item.delivered && before.read === item.read) return current;
+      if (!item && !before) return current;
+      if (!item) { const next = { ...current }; delete next[key]; return next; }
       return { ...current, [key]: item };
     });
-  }, []);
+    onPreviewChange?.(key, item);
+  }, [onPreviewChange]);
+  useEffect(() => {
+    for (const [key, item] of Object.entries(inboxPreviews || {})) updatePreview(key, item);
+  }, [inboxPreviews, updatePreview]);
   const chatName = (key) => profile.chatNames?.[key]
     || (key === `owner:${owners[0]?.code}` ? profile.chatNames?.owner : '')
     || (key === `guest:${guests[0]?.code}` ? profile.chatNames?.guest : '')
