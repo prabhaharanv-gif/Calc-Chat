@@ -131,7 +131,7 @@ button { font: inherit; cursor: pointer; border: 0; color: inherit; }
 .chat-header { position: relative; z-index: 2; }
 .chat-header-title { overflow: hidden; }
 .chat-header-actions { display: flex; align-items: center; gap: 8px; }
-.chat-mobile-more { display: none; }
+.chat-mobile-more { display: grid; }
 .chat-menu-backdrop { position: fixed; inset: 0; z-index: 39; background: transparent; }
 .chat-more-menu { position: absolute; z-index: 40; top: calc(100% + 6px); right: 10px; min-width: 200px; padding: 6px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); box-shadow: 0 12px 32px rgba(0,0,0,.24); }
 .chat-menu-item { width: 100%; min-height: 42px; display: flex; align-items: center; gap: 12px; padding: 8px 10px; border-radius: 9px; background: transparent; color: var(--text); text-align: left; font-size: .9rem; white-space: nowrap; }
