@@ -12,18 +12,20 @@ import { useBack } from './back.js';
 import { typingSender } from './typing.js';
 import { createReminder } from './reminder.js';
 import EmojiPicker from './EmojiPicker.jsx';
+import GifPicker, { trackGiphyAction } from './GifPicker.jsx';
 import ImageViewer from './ImageViewer.jsx';
 
 const MAX_FILE = 25 * 1024 * 1024;
 const formatCallTime = (seconds) => `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;
 const REACTIONS = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
-const LABELS = { image: 'Photo', video: 'Video', audio: 'Voice message', file: 'File' };
-const QICON = { image: 'image', video: 'video', audio: 'mic', file: 'file' };
+const LABELS = { image: 'Photo', gif: 'GIF', video: 'Video', audio: 'Voice message', file: 'File' };
+const QICON = { image: 'image', gif: 'image', video: 'video', audio: 'mic', file: 'file' };
 const preview = (m) => {
   if (!m) return 'Message deleted';
   if (m.failed) return 'Message';
   if (m.type === 'text') return m.text;
   if (m.type === 'file') return m.name || 'File';
+  if (m.type === 'gif') return 'GIF';
   return LABELS[m.type] || 'Message';
 };
 // Sent (one tick) / Delivered (two ticks) / Read (two green ticks), shown on your own messages.
@@ -45,6 +47,12 @@ async function open(m, key) {
   const { payload, data, meta, ...rest } = m;
   try {
     if (m.type === 'text') return { ...rest, text: await decText(key, payload) };
+    if (m.type === 'gif') {
+      const gif = JSON.parse(await decText(key, payload));
+      const url = new URL(gif.url);
+      if (url.protocol !== 'https:' || !(url.hostname === 'giphy.com' || url.hostname.endsWith('.giphy.com'))) throw new Error('bad_gif_url');
+      return { ...rest, gifUrl: url.toString(), gifId: gif.id, gifAnalytics: gif.analytics };
+    }
     const info = meta ? JSON.parse(await decText(key, meta)) : {};
     const bytes = await decryptBytes(key, data);
     return {
@@ -75,6 +83,9 @@ export default function Chat({ role, code, secret, name, hidden = false, onBack,
   const [menuPos, setMenuPos] = useState(null); // bubble rectangle the dropdown hangs from
   const [picker, setPicker] = useState(null); // message being reacted to with any emoji
   const [emojiOpen, setEmojiOpen] = useState(false);
+  const [gifOpen, setGifOpen] = useState(false);
+  const [pickedGif, setPickedGif] = useState(null);
+  const giphyLoaded = useRef(new Set());
   const [zoom, setZoom] = useState(null); // photo shown full screen (in-memory URL)
   const [pickedMedia, setPickedMedia] = useState(null); // selected locally; sent only after the user taps Send
   const [call, setCall] = useState({ state: 'idle' });
@@ -227,7 +238,7 @@ export default function Chat({ role, code, secret, name, hidden = false, onBack,
     localTracksRef.current.forEach((track) => { track.stop(); track.close(); });
   }, []);
   // A photo that expires or is deleted while open is closed (its temporary URL is gone).
-  useEffect(() => { if (zoom && !msgs.some((m) => m.url === zoom)) setZoom(null); }, [msgs, zoom]);
+  useEffect(() => { if (zoom && !msgs.some((m) => m.url === zoom || m.gifUrl === zoom)) setZoom(null); }, [msgs, zoom]);
   const [reminder, setReminder] = useState(''); // "will be cleared in ... min" popup
   const [remind] = useState(createReminder);
   const [peerTyping, setPeerTyping] = useState(false);
@@ -534,6 +545,16 @@ export default function Chat({ role, code, secret, name, hidden = false, onBack,
     const payload = await encText(key, t);
     sock.current?.emit('message', { type: 'text', payload, replyTo: replyId });
   };
+  const transmitGif = async (gif) => {
+    const key = keyBox.current.key;
+    if (!gif?.url) return;
+    if (!key) { queueItem({ kind: 'gif', gif }); return; }
+    const payload = await encText(key, JSON.stringify({ id: gif.id, url: gif.url, analytics: gif.analytics }));
+    sock.current?.emit('message', { type: 'gif', payload }, (result) => {
+      if (result?.ok) trackGiphyAction(gif.analytics?.onsent);
+      else setError('Could not send this GIF. Check the connection and try again.');
+    });
+  };
   const transmitBlob = async (key, blob, type, extra, replyId, clientId) => {
     transfer.current.uploads++;
     try {
@@ -569,6 +590,7 @@ export default function Chat({ role, code, secret, name, hidden = false, onBack,
       if (!key) return;
       for (const it of items) {
         if (it.kind === 'text') await transmitText(key, it.text, it.replyId);
+        else if (it.kind === 'gif') await transmitGif(it.gif);
         else await transmitBlob(key, it.blob, it.type, it.extra, it.replyId);
       }
     })();
@@ -578,9 +600,14 @@ export default function Chat({ role, code, secret, name, hidden = false, onBack,
   const sendText = async (e) => {
     e.preventDefault();
     const t = text.trim();
-    if (!t && !pickedMedia) return;
+    if (!t && !pickedMedia && !pickedGif) return;
     typing.stop();
     const key = keyBox.current.key;
+    if (pickedGif) {
+      const selected = pickedGif;
+      setPickedGif(null);
+      await transmitGif(selected);
+    }
     if (pickedMedia) {
       const selected = pickedMedia;
       setPickedMedia(null);
@@ -625,6 +652,14 @@ export default function Chat({ role, code, secret, name, hidden = false, onBack,
     const type = mime.startsWith('image/') ? 'image' : mime.startsWith('video/') ? 'video'
       : mime.startsWith('audio/') ? 'audio' : 'file';
     setPickedMedia({ blob: f, type, extra: gif ? { mime } : {} });
+  };
+
+  const onPickGif = (gif) => {
+    if (!gif?.url) return;
+    setPickedMedia(null);
+    setPickedGif(gif);
+    setGifOpen(false);
+    inputRef.current?.focus();
   };
 
   const toggleRecord = async () => {
@@ -728,6 +763,11 @@ export default function Chat({ role, code, secret, name, hidden = false, onBack,
     if (['AUDIO', 'VIDEO', 'A'].includes(e.target.tagName)) return;
     // Tap a photo: open it full screen with zoom. (Long-press the photo, or tap the rest of the bubble, for the menu.)
     if (e.target.tagName === 'IMG' && m.type === 'image' && m.url) { setZoom(m.url); return; }
+    if (e.target.tagName === 'IMG' && m.type === 'gif' && m.gifUrl) {
+      trackGiphyAction(m.gifAnalytics?.onclick);
+      setZoom(m.gifUrl);
+      return;
+    }
     openMenu(e.currentTarget, m);
   };
 
@@ -873,6 +913,11 @@ export default function Chat({ role, code, secret, name, hidden = false, onBack,
                     <img src={m.url} alt="" draggable={false}
                       onContextMenu={(e) => { e.preventDefault(); openMenu(e.currentTarget.closest('.bubble'), m); }} />
                   )}
+                  {m.type === 'gif' && (
+                    <img className="gif-message" src={m.gifUrl} alt="GIF" draggable={false}
+                      onLoad={() => { if (!giphyLoaded.current.has(m.id)) { giphyLoaded.current.add(m.id); trackGiphyAction(m.gifAnalytics?.onload); } }}
+                      onContextMenu={(e) => { e.preventDefault(); openMenu(e.currentTarget.closest('.bubble'), m); }} />
+                  )}
                   {m.type === 'video' && <video src={m.url} controls playsInline controlsList="nodownload" />}
                   {m.type === 'audio' && <audio src={m.url} controls controlsList="nodownload" />}
                   {m.type === 'file' && <a href={m.url} download={m.name || 'file'}>📎 {m.name || 'file'}</a>}
@@ -921,13 +966,13 @@ export default function Chat({ role, code, secret, name, hidden = false, onBack,
         </div>
       )}
 
-      {pickedMedia && (
+      {(pickedMedia || pickedGif) && (
         <div className="ctxbar">
           <div className="ctxbody">
             <div className="ctxlabel">Ready to send</div>
-            <div className="ctxtext">{pickedMedia.blob.name || LABELS[pickedMedia.type] || 'File'}</div>
+            <div className="ctxtext">{pickedGif ? 'GIF' : pickedMedia.blob.name || LABELS[pickedMedia.type] || 'File'}</div>
           </div>
-          <button type="button" className="iconbtn small" onClick={() => setPickedMedia(null)} aria-label="Remove selected media">
+          <button type="button" className="iconbtn small" onClick={() => { setPickedMedia(null); setPickedGif(null); }} aria-label="Remove selected media">
             <Icon name="x" size={16} />
           </button>
         </div>
@@ -939,10 +984,11 @@ export default function Chat({ role, code, secret, name, hidden = false, onBack,
           <input type="file" accept="image/*,.gif,video/*,audio/*,*/*" onChange={onPick} hidden />
         </label>
         <button type="button" className="icon emoji-trigger" onMouseDown={(e) => e.preventDefault()} onClick={() => setEmojiOpen(true)} disabled={recording} aria-label="Choose emoji" title="Emoji">😊</button>
+        <button type="button" className="gif-trigger" onMouseDown={(e) => e.preventDefault()} onClick={() => setGifOpen(true)} disabled={recording} aria-label="Choose GIF" title="GIF">GIF</button>
         <textarea ref={inputRef} rows={1} value={text} onKeyDown={onKeyDown} onChange={(e) => { setText(e.target.value); if (!hidden && !editing) typing.input(e.target.value); }}
           disabled={recording}
           placeholder={recording ? '● Recording... tap mic to send' : 'Type a message'} />
-        {text.trim() || pickedMedia ? (
+        {text.trim() || pickedMedia || pickedGif ? (
           // onMouseDown/onTouchStart keep the text box focused, so tapping Send does not close the keyboard
           <button className="send" onMouseDown={(e) => e.preventDefault()}>{editing ? 'Save' : 'Send'}</button>
         ) : (
@@ -951,6 +997,7 @@ export default function Chat({ role, code, secret, name, hidden = false, onBack,
       </form>
 
       {emojiOpen && <EmojiPicker current="" onClose={() => setEmojiOpen(false)} onPick={insertEmoji} />}
+      {gifOpen && <GifPicker onClose={() => setGifOpen(false)} onPick={onPickGif} />}
       {zoom && <ImageViewer src={zoom} onClose={() => setZoom(null)} />}
 
       {call.state !== 'idle' && (

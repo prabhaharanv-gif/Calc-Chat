@@ -47,7 +47,7 @@ export default function App() {
   const onPing = useCallback(async ({ role, time, type, payload, pub, id, delivered, read }) => {
     setPings((p) => ({ ...p, [role]: Math.max(p[role] || 0, time || Date.now()) }));
     if (!type) return;
-    const textByType = { image: 'Photo', video: 'Video', audio: 'Voice message', file: 'File' };
+    const textByType = { image: 'Photo', gif: 'GIF', video: 'Video', audio: 'Voice message', file: 'File' };
     let text = textByType[type] || 'Message';
     if (type === 'text' && payload && pub) {
       try {
