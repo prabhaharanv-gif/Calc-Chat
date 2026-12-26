@@ -58,7 +58,7 @@ async function open(m, key) {
   }
 }
 
-export default function Chat({ role, code, secret, name, hidden = false, onBack, onLock, theme, onTheme, onSeen, onClosed }) {
+export default function Chat({ role, code, secret, name, hidden = false, onBack, onLock, theme, onTheme, onSeen, onClosed, onPreview }) {
   const [msgs, setMsgs] = useState([]);
   const [text, setText] = useState('');
   const [status, setStatus] = useState('connecting');
@@ -250,6 +250,13 @@ export default function Chat({ role, code, secret, name, hidden = false, onBack,
   const transfer = useRef({ history: false, uploads: 0 }); // large transfers in progress
 
   const setAll = (next) => { msgsRef.current = next; setMsgs(next); };
+
+  useEffect(() => {
+    if (!msgs.length) return;
+    const latest = msgs.reduce((a, b) => (b.time || 0) >= (a.time || 0) ? b : a);
+    const text = latest.failed ? 'Message' : latest.type === 'text' ? latest.text : LABELS[latest.type] || 'Message';
+    onPreview?.({ id: latest.id || latest.clientId || latest.time, text, mine: latest.from === role, delivered: !!latest.delivered, read: !!latest.read });
+  }, [msgs, role, onPreview]);
 
   useEffect(() => {
     let dead = false;

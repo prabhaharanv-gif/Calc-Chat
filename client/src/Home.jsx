@@ -54,6 +54,14 @@ export default function Home({ profile, update, onLock, theme, onTheme, activeRo
   const [renaming, setRenaming] = useState(null); // chat key while a chat name is being edited
   const [renameDraft, setRenameDraft] = useState('');
   const [chatMenu, setChatMenu] = useState(null);
+  const [lastPreviews, setLastPreviews] = useState({});
+  const updatePreview = useCallback((key, item) => {
+    setLastPreviews((current) => {
+      const before = current[key];
+      if (before && before.id === item.id && before.text === item.text && before.delivered === item.delivered && before.read === item.read) return current;
+      return { ...current, [key]: item };
+    });
+  }, []);
   const chatName = (key) => profile.chatNames?.[key]
     || (key === `owner:${owners[0]?.code}` ? profile.chatNames?.owner : '')
     || (key === `guest:${guests[0]?.code}` ? profile.chatNames?.guest : '')
@@ -261,14 +269,14 @@ export default function Home({ profile, update, onLock, theme, onTheme, activeRo
     const oldHidden = key === `owner:${owners[0]?.code}` ? profile.hide?.owner : false;
     return <Chat key={key} role="owner" code={activeOwner.code} secret={activeOwner.secret} name={profile.name}
       hidden={!!(profile.hide?.[key] ?? oldHidden)} onBack={() => setView(null)} onLock={onLock} theme={theme} onTheme={onTheme}
-      onSeen={(role, time) => onSeen?.(key, time)} />;
+      onSeen={(role, time) => onSeen?.(key, time)} onPreview={(item) => updatePreview(key, item)} />;
   }
   const activeGuest = guests.find((x) => `guest:${x.code}` === view);
   if (activeGuest) {
     const key = `guest:${activeGuest.code}`;
     return <Chat key={key} role="guest" code={activeGuest.code} secret={activeGuest.secret}
       name={profile.name} hidden={!!profile.hide?.[key]} onBack={() => setView(null)} onLock={onLock} theme={theme} onTheme={onTheme}
-      onSeen={(role, time) => onSeen?.(key, time)} onClosed={onClosed} />;
+      onSeen={(role, time) => onSeen?.(key, time)} onClosed={onClosed} onPreview={(item) => updatePreview(key, item)} />;
   }
 
   return (
@@ -323,19 +331,25 @@ export default function Home({ profile, update, onLock, theme, onTheme, activeRo
                       <button className="hm-chat-main" onClick={() => setView(key)}>
                         <span className={`hm-av ${visible ? 'on' : ''}`}>{(chatName(key)[0] || '?').toUpperCase()}</span>
                         <span className="grow">
-                          <b>{chatName(key)}</b>
-                          <small className="hm-chat-preview"><Icon name="lock" size={14} />{role === 'owner' ? 'Your code' : 'Joined chat'} · {code}</small>
+                          <b>{role === 'owner' ? 'Private chat' : 'Joined chat'}</b>
+                          <small className="hm-chat-preview">
+                            {lastPreviews[key]?.mine && <span className={`hm-preview-ticks ${lastPreviews[key].read ? 'read' : ''}`} aria-label={lastPreviews[key].read ? 'Read' : lastPreviews[key].delivered ? 'Delivered' : 'Sent'}>✓✓</span>}
+                            <span>{lastPreviews[key]?.text || 'No messages yet'}</span>
+                          </small>
                         </span>
                       </button>
                     )}
                     <div className="hm-chatlist-side">
-                      <span className="hm-chat-kind">{role === 'owner' ? 'Created' : 'Joined'}</span>
+                      <span className="hm-chat-kind" title={chatName(key)}>{chatName(key)}</span>
                       <button className="hm-chat-more" aria-label={`Options for ${chatName(key)}`} aria-expanded={chatMenu === key}
                         onClick={() => setChatMenu((open) => open === key ? null : key)}><Icon name="more" size={19} /></button>
                     </div>
                     {chatMenu === key && <>
                       <button className="hm-chat-menu-backdrop" aria-label="Close chat options" onClick={() => setChatMenu(null)} />
                       <div className="hm-chat-options" role="menu">
+                        <button className="hm-code-option" role="menuitem" onClick={async () => { try { await navigator.clipboard.writeText(code); flash('Code copied'); } catch { flash(`Code: ${code}`, true); } setChatMenu(null); }}>
+                          <Icon name="lock" size={16} /><span>Invite code<small>{code}</small></span><Icon name="copy" size={15} />
+                        </button>
                         <button role="menuitem" onClick={() => { update({ hide: { ...(profile.hide || {}), [key]: visible } }); setChatMenu(null); }}>
                           <Icon name="eyeoff" size={16} />Show me {visible ? 'offline' : 'online'}
                         </button>
