@@ -742,7 +742,7 @@ export default function Chat({ role, code, secret, name, hidden = false, onBack,
   const doDelete = () => {
     const id = menu.id;
     closeMenu();
-    if (confirm('Delete this message for everyone?')) sock.current?.emit('delete', { id });
+    if (confirm('Unsend this message for everyone?')) sock.current?.emit('delete', { id });
   };
   const cancelCtx = () => { setReplyTo(null); setEditing(null); setText(''); };
 
@@ -1074,7 +1074,7 @@ export default function Chat({ role, code, secret, name, hidden = false, onBack,
               <button className="act" onClick={doReply}><Icon name="reply" size={17} />Reply</button>
               {canText && <button className="act" onClick={doCopy}><Icon name="copy" size={17} />Copy</button>}
               {isMine && canText && <button className="act" onClick={doEdit}><Icon name="edit" size={17} />Edit</button>}
-              {isMine && <button className="act bad" onClick={doDelete}><Icon name="trash" size={17} />Delete</button>}
+              {isMine && <button className="act bad" onClick={doDelete}><Icon name="trash" size={17} />Unsend</button>}
             </div>
           </div>
         );
