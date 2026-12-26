@@ -436,9 +436,9 @@ button { font: inherit; cursor: pointer; border: 0; color: inherit; }
 .hm-chatlist-row .hm-chat-main:active { background: rgba(127,127,127,.1); }
 .hm-chatlist-row .hm-av { width: 54px; height: 54px; color: #fff; font-size: 1.35rem; background: linear-gradient(145deg, #74d0e8, #2186ad); box-shadow: none; }
 .hm-chatlist-row .hm-av.on { box-shadow: 0 0 0 2px var(--home-bg), 0 0 0 3px #2fb457; }
-.hm-chatlist-row .hm-chat-main .grow { gap: 4px; }
+.hm-chatlist-row .hm-chat-main .grow { gap: 4px; justify-content: center; }
 .hm-chatlist-row .hm-chat-main b { font-size: 1rem; font-weight: 600; }
-.hm-chatlist-row .hm-chat-main .hm-chat-preview { display: flex; align-items: center; gap: 5px; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font: inherit; font-size: .82rem; letter-spacing: 0; color: var(--muted); }
+.hm-chatlist-row .hm-chat-main .hm-chat-preview { display: flex; align-items: center; gap: 5px; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font: inherit; font-size: .9rem; letter-spacing: 0; color: var(--muted); }
 .hm-chat-preview svg { flex: none; }
 .hm-chatlist-side { align-self: stretch; display: flex; flex-direction: column; align-items: flex-end; justify-content: space-between; flex: none; }
 .hm-chat-kind { padding: 2px 7px; border-radius: 999px; font-size: .66rem; color: var(--muted); background: var(--glass); }

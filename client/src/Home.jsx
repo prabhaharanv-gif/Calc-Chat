@@ -331,7 +331,6 @@ export default function Home({ profile, update, onLock, theme, onTheme, activeRo
                       <button className="hm-chat-main" onClick={() => setView(key)}>
                         <span className={`hm-av ${visible ? 'on' : ''}`}>{(chatName(key)[0] || '?').toUpperCase()}</span>
                         <span className="grow">
-                          <b>{role === 'owner' ? 'Private chat' : 'Joined chat'}</b>
                           <small className="hm-chat-preview">
                             {lastPreviews[key]?.mine && <span className={`hm-preview-ticks ${lastPreviews[key].read ? 'read' : ''}`} aria-label={lastPreviews[key].read ? 'Read' : lastPreviews[key].delivered ? 'Delivered' : 'Sent'}>✓✓</span>}
                             <span>{lastPreviews[key]?.text || 'No messages yet'}</span>
