@@ -53,6 +53,7 @@ export default function Home({ profile, update, onLock, theme, onTheme, activeRo
   const timer = useRef(null);
   const [renaming, setRenaming] = useState(null); // chat key while a chat name is being edited
   const [renameDraft, setRenameDraft] = useState('');
+  const [chatMenu, setChatMenu] = useState(null);
   const chatName = (key) => profile.chatNames?.[key]
     || (key === `owner:${owners[0]?.code}` ? profile.chatNames?.owner : '')
     || (key === `guest:${guests[0]?.code}` ? profile.chatNames?.guest : '')
@@ -313,13 +314,14 @@ export default function Home({ profile, update, onLock, theme, onTheme, activeRo
                 </button>
               </div>
 
-              {chatRows.length > 0 && <div className="hm-sec">YOUR CHATS</div>}
+              {chatRows.length > 0 && <div className="hm-sec hm-chatlist-heading">Chats <span>{chatRows.length}</span></div>}
+              <div className="hm-chatlist">
               {chatRows.map(({ key, role, code, act, label }) => {
                 const hide = profile.hide?.[key] ?? (key === `guest:${guests[0]?.code}` ? profile.hide?.guest
                   : key === `owner:${owners[0]?.code}` ? profile.hide?.owner : false);
                 const visible = !hide;
                 return (
-                  <article className="hm-chat" key={key}>
+                  <article className="hm-chat hm-chatlist-row" key={key}>
                     {renaming === key ? (
                       <form className="hm-chat-main hm-rename" onSubmit={saveRename}>
                         <input autoFocus value={renameDraft} maxLength={24} placeholder="Chat name"
@@ -331,25 +333,29 @@ export default function Home({ profile, update, onLock, theme, onTheme, activeRo
                         <span className={`hm-av ${visible ? 'on' : ''}`}>{(chatName(key)[0] || '?').toUpperCase()}</span>
                         <span className="grow">
                           <b>{chatName(key)}</b>
-                          <small>{code}</small>
+                          <small className="hm-chat-preview"><Icon name="lock" size={14} />{role === 'owner' ? 'Your code' : 'Joined chat'} · {code}</small>
                         </span>
                       </button>
                     )}
-                    <div className="hm-chat-ctl">
-                      <button className={`hm-tog ${visible ? 'on' : ''}`} role="switch" aria-checked={visible}
-                        aria-label="Show me online in this chat"
-                        onClick={() => update({ hide: { ...(profile.hide || {}), [key]: visible } })}>
-                        <span className="hm-knob" />
-                        <em>{visible ? 'Online' : 'Offline'}</em>
-                      </button>
-                      <div className="row">
-                        <button className="hm-sb" onClick={() => startRename(key)} aria-label="Rename chat"><Icon name="edit" size={15} /></button>
-                        <button className="hm-sb bad" onClick={act} aria-label={`${label} chat`}><Icon name="trash" size={15} /></button>
-                      </div>
+                    <div className="hm-chatlist-side">
+                      <span className="hm-chat-kind">{role === 'owner' ? 'Created' : 'Joined'}</span>
+                      <button className="hm-chat-more" aria-label={`Options for ${chatName(key)}`} aria-expanded={chatMenu === key}
+                        onClick={() => setChatMenu((open) => open === key ? null : key)}><Icon name="more" size={19} /></button>
                     </div>
+                    {chatMenu === key && <>
+                      <button className="hm-chat-menu-backdrop" aria-label="Close chat options" onClick={() => setChatMenu(null)} />
+                      <div className="hm-chat-options" role="menu">
+                        <button role="menuitem" onClick={() => { update({ hide: { ...(profile.hide || {}), [key]: visible } }); setChatMenu(null); }}>
+                          <Icon name="eyeoff" size={16} />Show me {visible ? 'offline' : 'online'}
+                        </button>
+                        <button role="menuitem" onClick={() => { setChatMenu(null); startRename(key); }}><Icon name="edit" size={16} />Rename chat</button>
+                        <button className="danger" role="menuitem" onClick={() => { setChatMenu(null); act(); }}><Icon name="trash" size={16} />{label} chat</button>
+                      </div>
+                    </>}
                   </article>
                 );
               })}
+              </div>
 
             </>
           )}
