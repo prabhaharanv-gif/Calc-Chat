@@ -192,7 +192,7 @@ export default function App() {
       <div className="homein">
         <Home profile={profile} update={update} onLock={() => setUnlocked(false)} theme={theme} onTheme={toggleTheme}
           activeRoom={activeRoom} onSeen={markSeen} onClosed={onClosed} onView={(v) => setChatOpen(!!v)}
-          inboxPreviews={inboxPreviews} onPreviewChange={onPreviewChange} />
+          inboxPreviews={inboxPreviews} onPreviewChange={onPreviewChange} friendStatus={friendOn} />
       </div>
     );
   }

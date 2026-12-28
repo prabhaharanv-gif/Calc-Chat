@@ -799,7 +799,7 @@ export default function Chat({ role, code, secret, name, hidden = false, onBack,
     const el = inputRef.current;
     if (!el) return;
     el.style.height = '0px';
-    el.style.height = `${Math.min(el.scrollHeight, 96)}px`;
+    el.style.height = `${Math.min(el.scrollHeight, 82)}px`;
   }, [text]);
   // Phone keyboards: Enter starts a new line (the Send button sends). Computer keyboards: Enter sends, Shift+Enter
   // starts a new line.
@@ -994,6 +994,9 @@ export default function Chat({ role, code, secret, name, hidden = false, onBack,
       )}
 
       <form className="composer" onSubmit={sendText}>
+        <textarea ref={inputRef} rows={1} value={text} onKeyDown={onKeyDown} onChange={(e) => { setText(e.target.value); if (!hidden && !editing) typing.input(e.target.value); }}
+          disabled={recording}
+          placeholder={recording ? '● Recording... tap mic to send' : 'Type a message'} />
         <div className="composer-tools" role="group" aria-label="Attachments and stickers">
           <label className="composer-tool" title="Photo, video or file" aria-label="Attach photo, video or file">
             <Icon name="clip" size={20} />
@@ -1002,9 +1005,6 @@ export default function Chat({ role, code, secret, name, hidden = false, onBack,
           <button type="button" className="composer-tool" onMouseDown={(e) => e.preventDefault()} onClick={() => setEmojiOpen(true)} disabled={recording} aria-label="Choose emoji" title="Emoji">😊</button>
           <button type="button" className="composer-tool gif-trigger" onMouseDown={(e) => e.preventDefault()} onClick={() => setGifOpen(true)} disabled={recording} aria-label="Choose GIF" title="GIF">GIF</button>
         </div>
-        <textarea ref={inputRef} rows={1} value={text} onKeyDown={onKeyDown} onChange={(e) => { setText(e.target.value); if (!hidden && !editing) typing.input(e.target.value); }}
-          disabled={recording}
-          placeholder={recording ? '● Recording... tap mic to send' : 'Type a message'} />
         {text.trim() || pickedMedia || pickedGif ? (
           // onMouseDown/onTouchStart keep the text box focused, so tapping Send does not close the keyboard
           <button className="send" onMouseDown={(e) => e.preventDefault()}>{editing ? 'Save' : 'Send'}</button>

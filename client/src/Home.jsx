@@ -38,7 +38,7 @@ function Tiles({ code, small }) {
   );
 }
 
-export default function Home({ profile, update, onLock, theme, onTheme, activeRoom, onSeen, onView, onClosed, inboxPreviews, onPreviewChange }) {
+export default function Home({ profile, update, onLock, theme, onTheme, activeRoom, onSeen, onView, onClosed, inboxPreviews, onPreviewChange, friendStatus }) {
   const [view, setView] = useState(null); // null | 'owner' | 'guest'
   const [tab, setTab] = useState(profile.name ? 'chat' : 'settings');
   const [joinInput, setJoinInput] = useState('');
@@ -326,6 +326,7 @@ export default function Home({ profile, update, onLock, theme, onTheme, activeRo
                 const hide = profile.hide?.[key] ?? (key === `guest:${guests[0]?.code}` ? profile.hide?.guest
                   : key === `owner:${owners[0]?.code}` ? profile.hide?.owner : false);
                 const visible = !hide;
+                const online = !!friendStatus?.[key];
                 return (
                   <article className={`hm-chat hm-chatlist-row ${chatMenu === key ? 'has-menu' : ''}`} key={key}>
                     {renaming === key ? (
@@ -339,7 +340,10 @@ export default function Home({ profile, update, onLock, theme, onTheme, activeRo
                         <span className={`hm-av ${visible ? 'on' : ''}`}>{(chatName(key)[0] || '?').toUpperCase()}</span>
                         <span className="hm-chatlist-info">
                           <span className="hm-chatlist-top">
-                            <b>{chatName(key)}</b>
+                            <span className="hm-chat-titleline">
+                              <i className={`hm-chat-status ${online ? 'online' : ''}`} aria-label={online ? 'Online' : 'Offline'} title={online ? 'Online' : 'Offline'} />
+                              <b>{chatName(key)}</b>
+                            </span>
                             {lastPreviews[key]?.time ? <time>{new Date(lastPreviews[key].time).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</time> : null}
                           </span>
                           <small className="hm-chat-preview">
