@@ -126,7 +126,7 @@ button { font: inherit; cursor: pointer; border: 0; color: inherit; }
 /* Chat */
 .page.chat { background: var(--chat-bg); }
 .chat .bar { border-bottom: 1px solid var(--border); }
-.chat .composer { border-top: 1px solid var(--border); }
+.chat .composer { border-top: 0; }
 .chat .bar { justify-content: flex-start; }
 .chat-header { position: relative; z-index: 2; }
 .chat-header.menu-open { z-index: 60; }
@@ -183,10 +183,10 @@ button { font: inherit; cursor: pointer; border: 0; color: inherit; }
 .line { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: flex-end; column-gap: 12px; }
 .line .txt { min-width: 0; text-align: left; margin-right: auto; }
 .line .time { margin: 0; flex: none; white-space: nowrap; }
-.composer { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: 'message message' 'tools action'; gap: 6px 8px; padding: 8px 10px max(8px, env(safe-area-inset-bottom)); background: var(--surface); align-items: end; }
+.composer { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: 'message message' 'tools action'; gap: 2px 8px; margin: 8px 10px max(8px, env(safe-area-inset-bottom)); padding: 4px 8px; border: 1px solid var(--border); border-radius: 24px; background: var(--surface2); align-items: end; }
 .composer input, .composer textarea { min-width: 0; border-radius: 20px; }
-.composer textarea { grid-area: message; display: block; width: 100%; min-height: 42px; max-height: 82px; padding: 10px 14px; line-height: 1.35; resize: none; overflow-x: hidden; overflow-y: auto; overflow-wrap: anywhere; }
-.composer-tools { flex: none; display: flex; align-items: center; gap: 2px; padding: 3px; border-radius: 999px; background: var(--surface2); }
+.composer textarea { grid-area: message; display: block; width: 100%; min-height: 42px; max-height: 82px; padding: 10px 10px 6px; line-height: 1.35; resize: none; overflow-x: hidden; overflow-y: auto; overflow-wrap: anywhere; background: transparent; }
+.composer-tools { flex: none; display: flex; align-items: center; gap: 2px; padding: 0 3px 3px; border-radius: 999px; background: transparent; }
 .composer-tools { grid-area: tools; }
 .composer-tool { width: 36px; height: 36px; flex: none; display: grid; place-items: center; padding: 0; border-radius: 50%; background: transparent; color: var(--text); font-size: 1.05rem; cursor: pointer; }
 .composer-tool:active { background: var(--glass); }
