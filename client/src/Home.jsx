@@ -55,6 +55,8 @@ export default function Home({ profile, update, onLock, theme, onTheme, activeRo
   const [renameDraft, setRenameDraft] = useState('');
   const [chatMenu, setChatMenu] = useState(null);
   const [lastPreviews, setLastPreviews] = useState({});
+  const [otherChatNotice, setOtherChatNotice] = useState(null);
+  const previousInbox = useRef(null);
   const updatePreview = useCallback((key, item) => {
     setLastPreviews((current) => {
       const before = current[key];
@@ -69,6 +71,22 @@ export default function Home({ profile, update, onLock, theme, onTheme, activeRo
   useEffect(() => {
     for (const [key, item] of Object.entries(inboxPreviews || {})) updatePreview(key, item);
   }, [inboxPreviews, updatePreview]);
+  useEffect(() => {
+    const current = inboxPreviews || {};
+    const previous = previousInbox.current;
+    if (previous && view) {
+      let newest = null;
+      for (const [key, item] of Object.entries(current)) {
+        if (key === view || item?.mine || !item?.id || previous[key]?.id === item.id) continue;
+        if (!newest || (item.time || 0) > (newest.time || 0)) newest = { key, id: item.id, text: item.text, time: item.time };
+      }
+      if (newest) setOtherChatNotice(newest);
+    }
+    previousInbox.current = current;
+  }, [inboxPreviews, view]);
+  useEffect(() => {
+    if (otherChatNotice?.key === view) setOtherChatNotice(null);
+  }, [otherChatNotice, view]);
   const chatName = (key) => profile.chatNames?.[key]
     || (key === `owner:${owners[0]?.code}` ? profile.chatNames?.owner : '')
     || (key === `guest:${guests[0]?.code}` ? profile.chatNames?.guest : '')
@@ -274,16 +292,24 @@ export default function Home({ profile, update, onLock, theme, onTheme, activeRo
   if (activeOwner) {
     const key = `owner:${activeOwner.code}`;
     const oldHidden = key === `owner:${owners[0]?.code}` ? profile.hide?.owner : false;
+    const notice = otherChatNotice?.key !== key ? otherChatNotice : null;
     return <Chat key={key} role="owner" code={activeOwner.code} secret={activeOwner.secret} name={profile.name}
       hidden={!!(profile.hide?.[key] ?? oldHidden)} onBack={() => setView(null)} onLock={onLock} theme={theme} onTheme={onTheme}
-      onSeen={(role, time) => onSeen?.(key, time)} onPreview={(item) => updatePreview(key, item)} />;
+      onSeen={(role, time) => onSeen?.(key, time)} onPreview={(item) => updatePreview(key, item)}
+      otherChatNotice={notice ? { ...notice, name: chatName(notice.key) } : null}
+      onOpenOtherChat={() => { const next = otherChatNotice?.key; setOtherChatNotice(null); if (next) setView(next); }}
+      onDismissOtherChat={() => setOtherChatNotice(null)} />;
   }
   const activeGuest = guests.find((x) => `guest:${x.code}` === view);
   if (activeGuest) {
     const key = `guest:${activeGuest.code}`;
+    const notice = otherChatNotice?.key !== key ? otherChatNotice : null;
     return <Chat key={key} role="guest" code={activeGuest.code} secret={activeGuest.secret}
       name={profile.name} hidden={!!profile.hide?.[key]} onBack={() => setView(null)} onLock={onLock} theme={theme} onTheme={onTheme}
-      onSeen={(role, time) => onSeen?.(key, time)} onClosed={onClosed} onPreview={(item) => updatePreview(key, item)} />;
+      onSeen={(role, time) => onSeen?.(key, time)} onClosed={onClosed} onPreview={(item) => updatePreview(key, item)}
+      otherChatNotice={notice ? { ...notice, name: chatName(notice.key) } : null}
+      onOpenOtherChat={() => { const next = otherChatNotice?.key; setOtherChatNotice(null); if (next) setView(next); }}
+      onDismissOtherChat={() => setOtherChatNotice(null)} />;
   }
 
   return (

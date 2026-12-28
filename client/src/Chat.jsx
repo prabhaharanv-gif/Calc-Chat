@@ -66,7 +66,8 @@ async function open(m, key) {
   }
 }
 
-export default function Chat({ role, code, secret, name, hidden = false, onBack, onLock, theme, onTheme, onSeen, onClosed, onPreview }) {
+export default function Chat({ role, code, secret, name, hidden = false, onBack, onLock, theme, onTheme, onSeen, onClosed, onPreview,
+  otherChatNotice, onOpenOtherChat, onDismissOtherChat }) {
   const [msgs, setMsgs] = useState([]);
   const [text, setText] = useState('');
   const [status, setStatus] = useState('connecting');
@@ -870,6 +871,18 @@ export default function Chat({ role, code, secret, name, hidden = false, onBack,
           </div>
         </>}
       </header>
+
+      {otherChatNotice && (
+        <div className="other-chat-notice" role="status">
+          <button className="other-chat-notice-main" onClick={onOpenOtherChat}
+            aria-label={`Open ${otherChatNotice.name}'s chat. New message`}>
+            <span className="other-chat-notice-icon"><Icon name="bell" size={17} /></span>
+            <span className="other-chat-notice-copy"><b>{otherChatNotice.name}</b><small>New message</small></span>
+            <span className="other-chat-notice-open">Open</span>
+          </button>
+          <button className="other-chat-notice-dismiss" onClick={onDismissOtherChat} aria-label="Dismiss notification"><Icon name="x" size={15} /></button>
+        </div>
+      )}
 
       {talkToast && <div className="talk-toast" role="status">{talkToast}</div>}
 
