@@ -1,19 +1,19 @@
 ﻿:root, :root[data-theme='dark'] {
-  --bg: #000; --page: #111; --surface: #1c1c1e; --surface2: #2c2c2e;
-  --text: #fff; --muted: #8e8e93; --key: #333; --fn: #a5a5a5; --fn-text: #000;
-  --border: rgba(255,255,255,.08);
-  --bubble-me: #48484a; --bubble-other: #2c2c2e; --bubble-border: transparent; --chat-bg: #111;
-  --home-bg: #0d0b11; --glass: rgba(255,255,255,.07); --glass-b: rgba(255,255,255,.13);
-  --accent: #b02a4c; --accent2: #6a1130; --accent-ink: #8a1c3a; --glow: rgba(176,42,76,.35); --glow-soft: rgba(176,42,76,.22);
+  --bg: #08070a; --page: #100d12; --surface: #19151a; --surface2: #272129;
+  --text: #f8f3ed; --muted: #b8abb1; --key: #332b32; --fn: #b99ba8; --fn-text: #170e13;
+  --border: rgba(235,213,193,.13);
+  --bubble-me: #512238; --bubble-other: #211c22; --bubble-border: transparent; --chat-bg: #100d12;
+  --home-bg: #100b10; --glass: rgba(255,248,240,.055); --glass-b: rgba(235,215,193,.15);
+  --accent: #a12a48; --accent2: #51152b; --accent-ink: #f4e9dc; --gold: #d0b17c; --glow: rgba(166,48,76,.35); --glow-soft: rgba(166,48,76,.18);
   color-scheme: dark;
 }
 :root[data-theme='light'] {
-  --bg: #fff; --page: #f2f2f7; --surface: #fff; --surface2: #e5e5ea;
-  --text: #000; --muted: #6c6c70; --key: #e5e5ea; --fn: #c7c7cc; --fn-text: #000;
-  --border: rgba(0,0,0,.07);
-  --bubble-me: #e0e0e4; --bubble-other: #efeff2; --bubble-border: transparent; --chat-bg: #fff;
-  --home-bg: #f6f0f3; --glass: rgba(255,255,255,.74); --glass-b: rgba(0,0,0,.07);
-  --accent: #9b1c3c; --accent2: #5f0f29; --accent-ink: #7a1630; --glow: rgba(155,28,60,.28); --glow-soft: rgba(155,28,60,.14);
+  --bg: #f5f1ec; --page: #f8f5f0; --surface: #fffdf9; --surface2: #f0e9e1;
+  --text: #2b1a20; --muted: #786b6d; --key: #eee7df; --fn: #d6c3b1; --fn-text: #2b1a20;
+  --border: rgba(76,42,51,.11);
+  --bubble-me: #f0dce2; --bubble-other: #fffdf9; --bubble-border: transparent; --chat-bg: #f8f5f1;
+  --home-bg: #f1e7e9; --glass: rgba(255,253,249,.72); --glass-b: rgba(255,255,255,.82);
+  --accent: #8f1f3d; --accent2: #571329; --accent-ink: #fffaf4; --gold: #ad8750; --glow: rgba(143,31,61,.25); --glow-soft: rgba(143,31,61,.12);
   color-scheme: light;
 }
 
@@ -1104,3 +1104,33 @@ button { font: inherit; cursor: pointer; border: 0; color: inherit; }
 .hm-form input::placeholder { letter-spacing: 0; opacity: .55; }
 .hm-form small { font-size: .74rem; line-height: 1.35; opacity: .65; }
 .hm-dlgbtns button:disabled { opacity: .6; }
+
+/* ===== Gamaroon premium finish ===== */
+body { background: var(--bg); }
+.page { background-color: var(--page); }
+.bar { background: color-mix(in srgb, var(--surface) 88%, transparent); -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px); }
+.iconbtn, .talk-btn, .ghost, .primary, .hm-pill, .hm-chat-more, .hm-pb, .hm-ib { transition: transform .16s ease, background-color .2s ease, border-color .2s ease, box-shadow .2s ease; }
+.primary, .hm-cta, .hm-save, .jn-btn, .send { background: linear-gradient(135deg, var(--accent), var(--accent2)); box-shadow: 0 10px 24px -16px var(--glow), inset 0 1px 0 rgba(255,255,255,.16); }
+.card, .panel, .profilecard, .jn-card { border-color: var(--glass-b); box-shadow: 0 20px 46px -34px rgba(43,18,29,.42), inset 0 1px 0 rgba(255,255,255,.34); }
+.hm-blob.b2 { background: var(--gold); opacity: .16; }
+.hm-pass { background:
+  radial-gradient(120% 90% at 100% 0%, rgba(255,255,255,.22), transparent 55%),
+  radial-gradient(70% 80% at 0% 100%, rgba(208,177,124,.16), transparent 70%),
+  linear-gradient(135deg, var(--accent) 0%, var(--accent2) 62%, #211018 100%); }
+.hm-pass-top { color: #f4dfc0; }
+.hm-crow { border: 1px solid var(--glass-b); border-radius: 22px; background: var(--glass); box-shadow: 0 18px 40px -30px rgba(35,15,25,.42), inset 0 1px 0 rgba(255,255,255,.36); }
+.hm-chatlist-row { min-height: 80px; padding: 9px 10px; border: 1px solid var(--glass-b); border-radius: 22px; background: var(--glass); box-shadow: 0 16px 36px -30px rgba(40,15,27,.5), inset 0 1px 0 rgba(255,255,255,.38); -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); }
+.hm-chatlist-row:last-child { border-bottom: 1px solid var(--glass-b); }
+.hm-chatlist-row .hm-chat-main { border-radius: 16px; }
+.hm-dock { border-color: var(--glass-b); box-shadow: 0 22px 48px -28px rgba(30,12,23,.65), inset 0 1px 0 rgba(255,255,255,.18); }
+.chat .bar { border-bottom-color: var(--border); }
+.msgs { background: radial-gradient(100% 42% at 50% 0%, var(--glow-soft), transparent 76%), var(--chat-bg); }
+.bubble { border-radius: 16px; border-color: var(--border); box-shadow: 0 8px 22px -20px rgba(40,15,27,.45); }
+:root[data-theme='light'] .chat .bubble:not(.me) { background: linear-gradient(145deg, #fffefa, #f4eee8); color: #2b1a20; }
+:root[data-theme='light'] .chat .bubble.me { background: linear-gradient(145deg, #f5e3e8, #ead2da); color: #381923; --text: #381923; --muted: rgba(56,25,35,.62); border-color: rgba(143,31,61,.12); }
+:root[data-theme='dark'] .chat .bubble:not(.me), :root:not([data-theme]) .chat .bubble:not(.me) { background: linear-gradient(145deg, #2d252c, #211b22); color: var(--text); border-color: var(--border); }
+:root[data-theme='dark'] .chat .bubble.me, :root:not([data-theme]) .chat .bubble.me { background: linear-gradient(145deg, #663149, #3e1e2d); color: #fff7f1; --text: #fff7f1; --muted: rgba(255,247,241,.72); border-color: rgba(240,206,185,.12); }
+.composer { border-color: color-mix(in srgb, var(--accent) 16%, var(--border)); box-shadow: 0 12px 30px -24px var(--glow), inset 0 1px 0 rgba(255,255,255,.24); transition: border-color .2s ease, box-shadow .2s ease; }
+.composer:focus-within { border-color: color-mix(in srgb, var(--accent) 48%, var(--border)); box-shadow: 0 0 0 3px var(--glow-soft), 0 14px 34px -26px var(--glow); }
+.chat-menu-item:hover, .hm-chat-options button:hover { background: var(--glass); }
+:focus-visible { outline: 2px solid color-mix(in srgb, var(--accent) 72%, var(--gold)); outline-offset: 2px; }
