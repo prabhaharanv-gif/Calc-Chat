@@ -327,7 +327,7 @@ export default function Home({ profile, update, onLock, theme, onTheme, activeRo
                   : key === `owner:${owners[0]?.code}` ? profile.hide?.owner : false);
                 const visible = !hide;
                 return (
-                  <article className="hm-chat hm-chatlist-row" key={key}>
+                  <article className={`hm-chat hm-chatlist-row ${chatMenu === key ? 'has-menu' : ''}`} key={key}>
                     {renaming === key ? (
                       <form className="hm-chat-main hm-rename" onSubmit={saveRename}>
                         <input autoFocus value={renameDraft} maxLength={24} placeholder="Chat name"

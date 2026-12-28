@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { SERVER } from './config';
 
 const CUSTOMER_KEY = 'giphy_customer_id';
 const customerId = () => {
@@ -35,7 +36,7 @@ export default function GifPicker({ onClose, onPick }) {
   const customer = useMemo(customerId, []);
 
   useEffect(() => {
-    fetch('/api/giphy-config', { cache: 'no-store' })
+    fetch(`${SERVER}/api/giphy-config`, { cache: 'no-store' })
       .then((r) => r.ok ? r.json() : Promise.reject())
       .then((data) => {
         if (!data.key) throw new Error('missing_key');
