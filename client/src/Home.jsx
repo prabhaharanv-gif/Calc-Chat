@@ -346,7 +346,7 @@ export default function Home({ profile, update, onLock, theme, onTheme, activeRo
         <div className={`hm-stack ${tab === 'settings' ? 'set' : ''}`} key={tab}>
           {tab === 'chat' && (
             <>
-              {chatRows.length > 0 && <div className="hm-sec hm-chatlist-heading">Chats <span>{chatRows.length}</span></div>}
+              {chatRows.length > 0 && <div className="hm-sec hm-chatlist-heading">Chats</div>}
               <div className="hm-chatlist">
               {chatRows.map(({ key, role, code, act, label }) => {
                 const hide = profile.hide?.[key] ?? (key === `guest:${guests[0]?.code}` ? profile.hide?.guest

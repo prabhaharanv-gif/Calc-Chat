@@ -131,8 +131,16 @@ export default function App() {
   }, []);
 
   const waiting = (role, oldRole) => Date.now() - pings[role] < WAIT_WINDOW && pings[role] > (profile.seen?.[role] || (oldRole ? profile.seen?.[oldRole] : 0) || 0);
-  const signal = profile.notify !== false && (owners.some((room, i) => waiting(`owner:${room.code}`, i === 0 ? 'owner' : null))
-    || guests.some((room, i) => waiting(`guest:${room.code}`, i === 0 ? 'guest' : null)));
+  const unreadChats = profile.notify === false ? 0 : owners.filter((room, i) => waiting(`owner:${room.code}`, i === 0 ? 'owner' : null)).length
+    + guests.filter((room, i) => waiting(`guest:${room.code}`, i === 0 ? 'guest' : null)).length;
+  const signal = unreadChats > 0;
+
+  // Show unread chats in the browser tab without opening an OS notification or revealing message text.
+  useEffect(() => {
+    if (isNative) return undefined;
+    document.title = unreadChats ? `(${unreadChats}) Gamaroon` : 'Gamaroon';
+    return () => { document.title = 'Gamaroon'; };
+  }, [unreadChats]);
 
 
   // Wake a sleeping host as soon as the app opens or comes back to the screen, so the first real request is not slow.
