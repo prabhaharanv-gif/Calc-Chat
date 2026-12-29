@@ -39,9 +39,9 @@ function Tiles({ code, small }) {
 }
 
 function lastSeenLabel(timestamp) {
-  if (!Number.isFinite(timestamp) || timestamp <= 0) return 'Offline';
+  if (!Number.isFinite(timestamp) || timestamp <= 0) return 'Last seen unavailable';
   const date = new Date(timestamp);
-  if (Number.isNaN(date.getTime())) return 'Offline';
+  if (Number.isNaN(date.getTime())) return 'Last seen unavailable';
   const now = new Date();
   const sameDay = date.getFullYear() === now.getFullYear() && date.getMonth() === now.getMonth() && date.getDate() === now.getDate();
   const value = sameDay
