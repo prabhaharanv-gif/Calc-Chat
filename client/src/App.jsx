@@ -44,8 +44,7 @@ export default function App() {
   // The inbox keeps listening (even before unlock). When a friend's message is newer than the last one
   // you opened, the front screen shows a green title. Content is never involved.
   // Only the title colour changes: no banner or any other notification.
-  const onPing = useCallback(async ({ role, time, type, payload, pub, id, delivered, read }) => {
-    setPings((p) => ({ ...p, [role]: Math.max(p[role] || 0, time || Date.now()) }));
+  const applyInboxPreview = useCallback(async ({ role, time, type, payload, pub, id, delivered, read, mine = false }) => {
     if (!type) return;
     const textByType = { image: 'Photo', gif: 'GIF', video: 'Video', audio: 'Voice message', file: 'File' };
     let text = textByType[type] || 'Message';
@@ -59,13 +58,18 @@ export default function App() {
         text = await decText(await deriveKey(identity.privJwk, pub, room.code), payload);
       } catch { text = 'Message'; }
     }
-    const item = { id: id || time, time: time || 0, text, mine: false, delivered: !!delivered, read: !!read };
+    const item = { id: id || time, time: time || 0, text, mine: !!mine, delivered: !!delivered, read: !!read };
     setInboxPreviews((current) => {
       const old = current[role];
       if (old && ((old.time || 0) > item.time || (old.id === item.id && old.text === item.text && old.delivered === item.delivered && old.read === item.read))) return current;
       return { ...current, [role]: item };
     });
   }, []);
+  const onPing = useCallback(({ role, time, ...message }) => {
+    setPings((p) => ({ ...p, [role]: Math.max(p[role] || 0, time || Date.now()) }));
+    return applyInboxPreview({ role, time, ...message, mine: false });
+  }, [applyInboxPreview]);
+  const onInboxPreview = useCallback((item) => applyInboxPreview(item), [applyInboxPreview]);
   const onReceipt = useCallback(({ role, ids, state }) => {
     setInboxPreviews((current) => {
       const item = current[role];
@@ -106,7 +110,7 @@ export default function App() {
     } catch { /* audio is optional if this browser cannot play it */ }
   }, []);
   const onRemoteGameMode = useCallback(() => setUnlocked(false), []);
-  useInbox(profile, !!profile.passHash, onPing, onFriend, onClosed, onTalk, onReceipt, onRemoteGameMode);
+  useInbox(profile, !!profile.passHash, onPing, onFriend, onClosed, onTalk, onReceipt, onRemoteGameMode, onInboxPreview);
 
   // Android: keep the background watcher running so a generic game notification can appear while the app is closed.
   const notifyOn = profile.notify !== false;

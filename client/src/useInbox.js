@@ -8,7 +8,7 @@ import { joinedChats, ownedChats } from './storage.js';
 
 // Keeps one light "inbox" connection per chat room (own code + joined code) while the app is open,
 // even when it is locked. Message previews arrive as ciphertext and are decrypted on this device.
-export function useInbox(profile, armed, onPing, onFriend, onClosed, onTalk, onReceipt, onRemoteGameMode) {
+export function useInbox(profile, armed, onPing, onFriend, onClosed, onTalk, onReceipt, onRemoteGameMode, onPreview) {
   const cb = useRef(onPing);
   cb.current = onPing;
   const fcb = useRef(onFriend);
@@ -21,6 +21,8 @@ export function useInbox(profile, armed, onPing, onFriend, onClosed, onTalk, onR
   rcb.current = onReceipt;
   const gcb = useRef(onRemoteGameMode);
   gcb.current = onRemoteGameMode;
+  const pcb = useRef(onPreview);
+  pcb.current = onPreview;
   const guests = joinedChats(profile);
   const owners = ownedChats(profile);
   const guestKey = guests.map((x) => `${x.code}:${x.secret}`).join('|');
@@ -45,6 +47,7 @@ export function useInbox(profile, armed, onPing, onFriend, onClosed, onTalk, onR
         const alive = keepAlive(s);
         keepers.push(alive);
         s.on('ping', (p) => { if (p?.from !== r.role) cb.current({ ...p, role: r.key }); });
+        s.on('inbox-preview', (p) => pcb.current?.({ ...p, role: r.key, mine: p?.from === r.role }));
         s.on('receipt', (p) => rcb.current?.({ ...p, role: r.key }));
         // Is the friend in this chat, and when were they last seen here?
         s.on('presence', (p) => {

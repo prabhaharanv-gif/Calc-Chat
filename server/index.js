@@ -355,12 +355,23 @@ io.on('connection', (socket) => {
   room.touched = Date.now();
   if (socket.data.inbox) {
     socket.join(`${code}:inbox`);
+    clearExpiredMessages(code, room);
     // A device that just connected learns about the newest message from the other person (for the "unread" signal).
     const last = [...room.messages].reverse().find((m) => m.from !== role && m.expiresAt > Date.now());
     if (last) socket.emit('ping', {
       from: last.from, name: room.names[last.from], time: last.time, replay: true,
       id: last.id, type: last.type, payload: last.payload, pub: room.pubs[last.from], delivered: last.delivered, read: last.read,
     });
+    // Restore the chat-list preview after a refresh, including when the newest message was sent by this device.
+    // Only the existing end-to-end encrypted payload is sent; plaintext remains on the client.
+    const latest = [...room.messages].reverse().find((m) => m.expiresAt > Date.now());
+    if (latest) {
+      const peer = role === 'owner' ? 'guest' : 'owner';
+      socket.emit('inbox-preview', {
+        from: latest.from, id: latest.id, time: latest.time, type: latest.type,
+        payload: latest.payload, pub: room.pubs[peer], delivered: latest.delivered, read: latest.read,
+      });
+    }
     presenceState(code).then((s) => { if (s) socket.emit('presence', {
       owner: s.owner, guest: s.guest,
       ownerLastSeen: s.ownerLastSeen, guestLastSeen: s.guestLastSeen,
