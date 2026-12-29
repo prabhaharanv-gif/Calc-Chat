@@ -1138,7 +1138,10 @@ body { background: var(--bg); }
 .bubble { border-radius: 16px; border-color: var(--border); box-shadow: 0 8px 22px -20px rgba(40,15,27,.45); }
 :root[data-theme='light'] .chat .bubble:not(.me) { background: linear-gradient(145deg, #fffefa, #f4eee8); color: #2b1a20; }
 :root[data-theme='light'] .chat .bubble.me { background: linear-gradient(145deg, #f5e3e8, #ead2da); color: #381923; --text: #381923; --muted: rgba(56,25,35,.62); border-color: rgba(143,31,61,.12); }
-:root[data-theme='dark'] .chat .bubble:not(.me), :root:not([data-theme]) .chat .bubble:not(.me) { background: linear-gradient(145deg, #2d252c, #211b22); color: var(--text); border-color: var(--border); }
+:root[data-theme='dark'] .chat .bubble:not(.me), :root:not([data-theme]) .chat .bubble:not(.me) {
+  background: linear-gradient(145deg, #f5eee9, #e8dde1); color: #281c22; --text: #281c22; --muted: rgba(40,28,34,.64);
+  border-color: rgba(255,255,255,.64); box-shadow: 0 8px 22px -20px rgba(0,0,0,.6);
+}
 :root[data-theme='dark'] .chat .bubble.me, :root:not([data-theme]) .chat .bubble.me { background: linear-gradient(145deg, #663149, #3e1e2d); color: #fff7f1; --text: #fff7f1; --muted: rgba(255,247,241,.72); border-color: rgba(240,206,185,.12); }
 .composer { border-color: color-mix(in srgb, var(--accent) 16%, var(--border)); box-shadow: 0 12px 30px -24px var(--glow), inset 0 1px 0 rgba(255,255,255,.24); transition: border-color .2s ease, box-shadow .2s ease; }
 .composer:focus-within { border-color: color-mix(in srgb, var(--accent) 48%, var(--border)); box-shadow: 0 0 0 3px var(--glow-soft), 0 14px 34px -26px var(--glow); }
