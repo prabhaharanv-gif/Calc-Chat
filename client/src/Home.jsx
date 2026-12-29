@@ -382,14 +382,15 @@ export default function Home({ profile, update, onLock, theme, onTheme, activeRo
                               <i className={`hm-chat-status ${online ? 'online' : ''}`} aria-label={online ? 'Online' : 'Offline'} title={online ? 'Online' : 'Offline'} />
                               <b>{chatName(key)}</b>
                             </span>
-                            {lastPreviews[key]?.time ? <time>{new Date(lastPreviews[key].time).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</time> : null}
+                            <small className={`hm-chat-presence ${online ? 'online' : ''}`}>
+                              {online ? 'Online' : lastSeenLabel(friendStatus?.[key]?.lastSeen || 0)}
+                            </small>
                           </span>
-                          <small className={`hm-chat-presence ${online ? 'online' : ''}`}>
-                            {online ? 'Online' : lastSeenLabel(friendStatus?.[key]?.lastSeen || 0)}
-                          </small>
                           <small className="hm-chat-preview">
+                            <span className="hm-preview-label">Last message:</span>
                             {lastPreviews[key]?.mine && <span className={`hm-preview-ticks ${lastPreviews[key].read ? 'read' : ''}`} aria-label={lastPreviews[key].read ? 'Read' : lastPreviews[key].delivered ? 'Delivered' : 'Sent'}>{lastPreviews[key].delivered || lastPreviews[key].read ? '✓✓' : '✓'}</span>}
-                            <span>{lastPreviews[key]?.text || 'No messages yet'}</span>
+                            <span className="hm-preview-text">{lastPreviews[key]?.text || 'No messages yet'}</span>
+                            {lastPreviews[key]?.time ? <time className="hm-preview-time">{new Date(lastPreviews[key].time).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</time> : null}
                           </small>
                         </span>
                       </button>
