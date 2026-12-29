@@ -57,6 +57,7 @@ const cleanPub = (p) => (typeof p === 'string' && p.length > 0 && p.length <= 40
 
 const newRoom = (ownerHash) => ({
   ownerHash, guestHash: null, messages: [], messageExpiresAt: 0, touched: Date.now(),
+  presence: { owner: false, guest: false }, lastSeen: { owner: 0, guest: 0 },
   names: { owner: '', guest: '' }, pubs: { owner: '', guest: '' },
   metas: { owner: null, guest: null }, // end-to-end encrypted profile (display name); the server cannot read it
 });
@@ -181,6 +182,8 @@ async function presenceState(code) {
   return {
     owner: roles.has('owner'),
     guest: roles.has('guest'),
+    ownerLastSeen: room.lastSeen?.owner || 0,
+    guestLastSeen: room.lastSeen?.guest || 0,
     ownerName: room.names.owner,
     guestName: room.names.guest,
     ownerPub: room.pubs.owner,
@@ -191,11 +194,22 @@ async function presenceState(code) {
 }
 
 async function presence(code) {
+  const room = rooms.get(code);
   const state = await presenceState(code);
-  if (!state) return;
+  if (!state || !room) return;
+  const now = Date.now();
+  for (const role of ['owner', 'guest']) {
+    if (room.presence?.[role] && !state[role]) room.lastSeen[role] = now;
+  }
+  room.presence = { owner: state.owner, guest: state.guest };
+  state.ownerLastSeen = room.lastSeen.owner;
+  state.guestLastSeen = room.lastSeen.guest;
   io.to(code).emit('presence', state);
-  // Inbox sockets get only the two online flags (for the "friend is online" light), nothing else.
-  io.to(`${code}:inbox`).emit('presence', { owner: state.owner, guest: state.guest });
+  // Inbox sockets get presence and last-seen timestamps, with no names or message content.
+  io.to(`${code}:inbox`).emit('presence', {
+    owner: state.owner, guest: state.guest,
+    ownerLastSeen: state.ownerLastSeen, guestLastSeen: state.guestLastSeen,
+  });
 }
 
 // Delivery receipts: a message counts as delivered once the other person's device is connected (chat screen or
@@ -347,7 +361,10 @@ io.on('connection', (socket) => {
       from: last.from, name: room.names[last.from], time: last.time, replay: true,
       id: last.id, type: last.type, payload: last.payload, pub: room.pubs[last.from], delivered: last.delivered, read: last.read,
     });
-    presenceState(code).then((s) => { if (s) socket.emit('presence', { owner: s.owner, guest: s.guest }); });
+    presenceState(code).then((s) => { if (s) socket.emit('presence', {
+      owner: s.owner, guest: s.guest,
+      ownerLastSeen: s.ownerLastSeen, guestLastSeen: s.guestLastSeen,
+    }); });
     markDelivered(code, role);
     socket.on('talk', (ack) => {
       const sent = relayTalk(socket, code, role);

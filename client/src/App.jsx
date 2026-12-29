@@ -83,9 +83,14 @@ export default function App() {
       return { ...current, [role]: item };
     });
   }, []);
-  const [friendOn, setFriendOn] = useState({ owner: false, guest: false }); // is the friend inside the chat right now?
+  const [friendStatus, setFriendStatus] = useState({}); // online + last-seen status for each chat
   const [chatOpen, setChatOpen] = useState(false); // the chat box itself is on screen (no Online button there)
-  const onFriend = useCallback((role, on) => setFriendOn((f) => (f[role] === on ? f : { ...f, [role]: on })), []);
+  const onFriend = useCallback((role, onlineNow, lastSeen) => setFriendStatus((all) => {
+    const old = all[role] || {};
+    const next = { online: !!onlineNow, lastSeen: Number.isFinite(lastSeen) ? lastSeen : (old.lastSeen || 0) };
+    if (old.online === next.online && old.lastSeen === next.lastSeen) return all;
+    return { ...all, [role]: next };
+  }), []);
   // The owner deleted the chat we had joined: forget it, so a new code can be entered.
   const onClosed = useCallback((code) => {
     const p = load();
@@ -119,8 +124,8 @@ export default function App() {
     })();
     return () => { dead = true; };
   }, [profile.passHash, notifyOn, ownerKey, guestKey]);
-  const online = owners.some((room) => friendOn[`owner:${room.code}`])
-    || guests.some((room) => friendOn[`guest:${room.code}`]);
+  const online = owners.some((room) => friendStatus[`owner:${room.code}`]?.online)
+    || guests.some((room) => friendStatus[`guest:${room.code}`]?.online);
   useEffect(() => { if (!unlocked) setChatOpen(false); }, [unlocked]);
   // A new code / a different friend starts fresh.
   // The chat screen calls this when it shows the friend's newest message.
@@ -200,7 +205,7 @@ export default function App() {
       <div className="homein">
         <Home profile={profile} update={update} onLock={() => setUnlocked(false)} theme={theme} onTheme={toggleTheme}
           activeRoom={activeRoom} onSeen={markSeen} onClosed={onClosed} onView={(v) => setChatOpen(!!v)}
-          inboxPreviews={inboxPreviews} onPreviewChange={onPreviewChange} friendStatus={friendOn} />
+          inboxPreviews={inboxPreviews} onPreviewChange={onPreviewChange} friendStatus={friendStatus} />
       </div>
     );
   }

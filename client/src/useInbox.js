@@ -46,8 +46,11 @@ export function useInbox(profile, armed, onPing, onFriend, onClosed, onTalk, onR
         keepers.push(alive);
         s.on('ping', (p) => { if (p?.from !== r.role) cb.current({ ...p, role: r.key }); });
         s.on('receipt', (p) => rcb.current?.({ ...p, role: r.key }));
-        // Is the friend inside this chat right now? (owner room -> the guest, joined room -> the owner)
-        s.on('presence', (p) => fcb.current?.(r.key, !!(r.role === 'owner' ? p?.guest : p?.owner)));
+        // Is the friend in this chat, and when were they last seen here?
+        s.on('presence', (p) => {
+          const peer = r.role === 'owner' ? 'guest' : 'owner';
+          fcb.current?.(r.key, !!p?.[peer], p?.[`${peer}LastSeen`]);
+        });
         s.on('disconnect', () => fcb.current?.(r.key, false));
         s.on('closed', () => { if (r.role === 'guest') ccb.current?.(r.code); }); // the owner deleted the chat
         s.on('talk', (p) => { if (p?.from !== r.role) tcb.current?.({ role: r.key, time: p?.time }); });

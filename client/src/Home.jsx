@@ -38,6 +38,18 @@ function Tiles({ code, small }) {
   );
 }
 
+function lastSeenLabel(timestamp) {
+  if (!Number.isFinite(timestamp) || timestamp <= 0) return 'Offline';
+  const date = new Date(timestamp);
+  if (Number.isNaN(date.getTime())) return 'Offline';
+  const now = new Date();
+  const sameDay = date.getFullYear() === now.getFullYear() && date.getMonth() === now.getMonth() && date.getDate() === now.getDate();
+  const value = sameDay
+    ? date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+    : date.toLocaleDateString([], { month: 'short', day: 'numeric' });
+  return `Last seen ${value}`;
+}
+
 export default function Home({ profile, update, onLock, theme, onTheme, activeRoom, onSeen, onView, onClosed, inboxPreviews, onPreviewChange, friendStatus }) {
   const [view, setView] = useState(null); // null | 'owner' | 'guest'
   const [tab, setTab] = useState(profile.name ? 'chat' : 'settings');
@@ -352,7 +364,7 @@ export default function Home({ profile, update, onLock, theme, onTheme, activeRo
                 const hide = profile.hide?.[key] ?? (key === `guest:${guests[0]?.code}` ? profile.hide?.guest
                   : key === `owner:${owners[0]?.code}` ? profile.hide?.owner : false);
                 const visible = !hide;
-                const online = !!friendStatus?.[key];
+                const online = !!friendStatus?.[key]?.online;
                 return (
                   <article className={`hm-chat hm-chatlist-row ${chatMenu === key ? 'has-menu' : ''}`} key={key}>
                     {renaming === key ? (
@@ -372,6 +384,9 @@ export default function Home({ profile, update, onLock, theme, onTheme, activeRo
                             </span>
                             {lastPreviews[key]?.time ? <time>{new Date(lastPreviews[key].time).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</time> : null}
                           </span>
+                          <small className={`hm-chat-presence ${online ? 'online' : ''}`}>
+                            {online ? 'Online' : lastSeenLabel(friendStatus?.[key]?.lastSeen || 0)}
+                          </small>
                           <small className="hm-chat-preview">
                             {lastPreviews[key]?.mine && <span className={`hm-preview-ticks ${lastPreviews[key].read ? 'read' : ''}`} aria-label={lastPreviews[key].read ? 'Read' : lastPreviews[key].delivered ? 'Delivered' : 'Sent'}>{lastPreviews[key].delivered || lastPreviews[key].read ? '✓✓' : '✓'}</span>}
                             <span>{lastPreviews[key]?.text || 'No messages yet'}</span>

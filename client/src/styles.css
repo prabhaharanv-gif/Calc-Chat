@@ -461,6 +461,8 @@ button { font: inherit; cursor: pointer; border: 0; color: inherit; }
 .hm-chat-status { width: 9px; height: 9px; flex: none; border-radius: 50%; background: #9b1c3c; box-shadow: 0 0 0 2px rgba(155,28,60,.12); }
 .hm-chat-status.online { background: #2fb457; box-shadow: 0 0 0 2px rgba(47,180,87,.15), 0 0 8px rgba(47,180,87,.4); }
 .hm-chatlist-row .hm-chat-titleline b { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 1rem; font-weight: 600; white-space: nowrap; }
+.hm-chat-presence { display: block; margin-left: 17px; margin-top: -3px; color: var(--muted); font-size: .68rem; line-height: 1.15; white-space: nowrap; }
+.hm-chat-presence.online { color: #2fb457; }
 .hm-chatlist-top time { flex: none; color: var(--muted); font-size: .76rem; white-space: nowrap; }
 .hm-chatlist-row .hm-chat-main .hm-chat-preview { display: flex; align-items: center; gap: 5px; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font: inherit; font-size: .9rem; letter-spacing: 0; color: var(--muted); }
 .hm-chat-preview svg { flex: none; }
